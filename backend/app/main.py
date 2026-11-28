@@ -1,5 +1,6 @@
 """Точка входа FastAPI: uvicorn app.main:app --reload"""
 
+import logging
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
@@ -7,20 +8,41 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
 
 from app import __version__
-from app.api import events, health, imports, shifts, stops
+from app.api import analytics, events, health, imports, shifts, stops
 from app.config import get_settings
-from app.db import init_db
+from app import models
+from app.db import SessionLocal, init_db
 from app.events import EventError
-from app.importer import ImportSourceError, ImportValidationError
+from app.importer import ImportSourceError, ImportValidationError, import_path
 from app.oee import CATEGORIES
 from app.queries import ConflictError, NotFoundError
+from app.stop_service import classify_shift_keys
+
+log = logging.getLogger(__name__)
+
+
+def _auto_import() -> None:
+    """Пилотный старт: если БД пустая и AUTO_IMPORT_ON_START=true — загрузить AUTO_IMPORT_PATH."""
+    with SessionLocal() as session:
+        if session.scalar(select(func.count()).select_from(models.Shift)):
+            return
+        try:
+            result = import_path(session, settings.auto_import_path, restrict_to_data_dir=False)
+            stats = classify_shift_keys(session, result.shift_keys)
+            log.info("Автоимпорт %s: смены %s, классифицировано остановок %d",
+                     result.source, ", ".join(result.shifts), stats.classified)
+        except (ImportSourceError, ImportValidationError) as exc:
+            log.error("Автоимпорт %s не выполнен: %s", settings.auto_import_path, exc)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    if settings.auto_import_on_start:
+        _auto_import()
     yield
 
 
@@ -87,4 +109,5 @@ app.include_router(imports.router, prefix="/api")
 app.include_router(shifts.router, prefix="/api")
 app.include_router(stops.router, prefix="/api")
 app.include_router(events.router, prefix="/api")
+app.include_router(analytics.router, prefix="/api")
 app.include_router(events.ws_router)

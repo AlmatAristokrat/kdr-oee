@@ -1,0 +1,2 @@
+﻿machine_id,shift_id,product,start,end,planned_seconds,ideal_cycle_s,active_cavities,target_good
+TPA-02,S10,Крышка,2026-11-05T08:00:00+05:00,2026-11-05T16:00:00+05:00,27000,24,4,3650

@@ -5,7 +5,7 @@ CORS открыт для `http://localhost:5173` (список — `CORS_ORIGINS
 
 Примеры ответов посчитаны на контрольной смене **S01 (TPA-01)**.
 
-> Статус: контракт v0.1 (этап 0). Разделы с пометкой **(черновик)** уточняются на этапах 4–5.
+> Статус: контракт v1.0 — все эндпоинты реализованы и покрыты тестами (`cd backend && pytest`).
 
 ---
 
@@ -72,8 +72,8 @@ cd backend && uvicorn app.main:app --reload --port 8000
 | POST | `/api/events` | Приём события от эмулятора |
 | WS | `/ws/shifts/{shift_id}` | Живые события смены |
 | POST | `/api/shifts/{shift_id}/reset` | Очистить факты смены перед прогоном эмулятора |
-| GET | `/api/analytics/machines` | Сравнение станков **(черновик)** |
-| GET | `/api/shifts/{shift_id}/slow-cycles` | Замедленные циклы **(черновик)** |
+| GET | `/api/analytics/machines` | Сравнение станков |
+| GET | `/api/shifts/{shift_id}/slow-cycles` | Замедленные циклы (потери производительности) |
 
 ---
 
@@ -210,52 +210,101 @@ curl http://localhost:8000/api/shifts/S01/summary
   "product": "Корпус",
   "start": "2026-11-01T08:00:00+05:00",
   "end": "2026-11-01T16:00:00+05:00",
-
   "target_good": 1500,
   "good": 1368,
   "produced": 1440,
   "rejected": 72,
   "shortfall": 132,
-  "theoretical_max": 1800,
+  "theoretical_max": 1800.0,
   "quality_scope": "whole_shift",
-
   "shift_duration_min": 480.0,
   "break_min": 30.0,
   "planned_min": 450.0,
   "observed_planned_min": 450.0,
   "downtime_min": 50.0,
   "run_min": 400.0,
-
   "availability": 0.8888888888888888,
   "performance": 0.9,
   "quality": 0.95,
-  "oee": 0.76,
+  "oee": 0.7599999999999999,
   "availability_pct": 88.89,
   "performance_pct": 90.0,
   "quality_pct": 95.0,
   "oee_pct": 76.0,
-
   "stops_count": 2,
-  "minutes_by_reason": {"поломка": 30.0, "переналадка": 0.0, "ожидание сырья": 20.0, "иное": 0.0},
+  "minutes_by_reason": {
+    "поломка": 30.0,
+    "переналадка": 0.0,
+    "ожидание сырья": 20.0,
+    "иное": 0.0
+  },
   "unclassified_min": 0.0,
-
   "coverage_pct": 100.0,
   "no_signal_min": 0.0,
   "data_complete": true,
-
   "cycles_produced": 1440,
   "cycles_match_quality": true,
-
   "inputs": {
-    "planned_seconds":       {"value": 27000, "unit": "с",   "label": "Плановое время (перерыв уже вычтен)"},
-    "downtime_s":            {"value": 3000,  "unit": "с",   "label": "Простои STOP"},
-    "run_time_s":            {"value": 24000, "unit": "с",   "label": "Время работы = плановое − простои"},
-    "ideal_cycle_s":         {"value": 30,    "unit": "с",   "label": "Идеальный цикл"},
-    "active_cavities":       {"value": 2,     "unit": "шт",  "label": "Активные гнёзда"},
-    "ideal_time_per_piece_s":{"value": 15.0,  "unit": "с/шт","label": "Идеальное время на изделие = цикл / гнёзда"},
-    "ideal_time_s":          {"value": 21600.0,"unit": "с",  "label": "Идеальное время на весь выпуск"},
-    "produced":              {"value": 1440,  "unit": "шт",  "label": "Выпуск всего"},
-    "good":                  {"value": 1368,  "unit": "шт",  "label": "Годные = выпуск − брак"}
+    "planned_seconds": {
+      "value": 27000.0,
+      "unit": "с",
+      "label": "Плановое время (перерыв уже вычтен)"
+    },
+    "no_signal_s": {
+      "value": 0,
+      "unit": "с",
+      "label": "Нет связи (исключено из расчёта)"
+    },
+    "observed_planned_s": {
+      "value": 27000.0,
+      "unit": "с",
+      "label": "Наблюдаемое плановое время = плановое − нет связи"
+    },
+    "downtime_s": {
+      "value": 3000.0,
+      "unit": "с",
+      "label": "Простои STOP"
+    },
+    "run_time_s": {
+      "value": 24000.0,
+      "unit": "с",
+      "label": "Время работы = плановое − простои"
+    },
+    "ideal_cycle_s": {
+      "value": 30.0,
+      "unit": "с",
+      "label": "Идеальный цикл"
+    },
+    "active_cavities": {
+      "value": 2,
+      "unit": "шт",
+      "label": "Активные гнёзда"
+    },
+    "ideal_time_per_piece_s": {
+      "value": 15.0,
+      "unit": "с/шт",
+      "label": "Идеальное время на изделие = цикл / гнёзда"
+    },
+    "ideal_time_s": {
+      "value": 21600.0,
+      "unit": "с",
+      "label": "Идеальное время на весь выпуск"
+    },
+    "produced": {
+      "value": 1440,
+      "unit": "шт",
+      "label": "Выпуск всего"
+    },
+    "rejected": {
+      "value": 72,
+      "unit": "шт",
+      "label": "Брак"
+    },
+    "good": {
+      "value": 1368,
+      "unit": "шт",
+      "label": "Годные = выпуск − брак"
+    }
   },
   "calculation": [
     "Плановое время: 27000 с = 450 мин (смена 480 мин − перерыв 30 мин)",
@@ -605,47 +654,154 @@ ws.onmessage = (e) => { const msg = JSON.parse(e.data); /* msg.type: "snapshot" 
 
 ---
 
-## Аналитика (черновик, этап 5)
+## Аналитика
 
 ### GET /api/analytics/machines
 
-Сравнение OEE по станкам и сменам.
+Сравнение станков: средние OEE и составляющие по сменам, суммарный недовыпуск и простой, минуты по причинам (с учётом решений мастера), неполные смены. Средние — арифметические по сменам. Пример на всех данных (S01 + advanced; доли округлены для краткости, в ответе — без округления):
 
-```json
+```bash
+curl http://localhost:8000/api/analytics/machines
+```
+
+```jsonc
 [
   {
     "machine_id": "TPA-01",
-    "product": "Корпус",
+    "products": [
+      "Корпус"
+    ],
     "shifts_count": 5,
-    "avg_oee": 0.0,
-    "avg_availability": 0.0,
-    "avg_performance": 0.0,
-    "avg_quality": 0.0,
-    "total_downtime_min": 0.0,
-    "minutes_by_reason": {"поломка": 0.0, "переналадка": 0.0, "ожидание сырья": 0.0, "иное": 0.0},
-    "shifts": [
-      {"shift_id": "S01", "start": "2026-11-01T08:00:00+05:00", "oee": 0.76, "availability": 0.8889, "performance": 0.9, "quality": 0.95, "data_complete": true}
+    "avg_oee": 0.7844,
+    "avg_availability": 0.8924,
+    "avg_performance": 0.904,
+    "avg_quality": 0.9724,
+    "avg_oee_pct": 78.44,
+    "total_target_good": 7500,
+    "total_good": 7060,
+    "total_shortfall": 440,
+    "total_downtime_min": 242.0,
+    "minutes_by_reason": {
+      "поломка": 87.0,
+      "переналадка": 0.0,
+      "ожидание сырья": 95.0,
+      "иное": 60.0
+    },
+    "incomplete_shifts": [],
+    "shifts": [  // фрагмент: 2 из 5 смен
+      {
+        "shift_id": "S01",
+        "product": "Корпус",
+        "start": "2026-11-01T08:00:00+05:00",
+        "oee": 0.76,
+        "availability": 0.8889,
+        "performance": 0.9,
+        "quality": 0.95,
+        "oee_pct": 76.0,
+        "good": 1368,
+        "target_good": 1500,
+        "shortfall": 132,
+        "downtime_min": 50.0,
+        "data_complete": true,
+        "coverage_pct": 100.0
+      },
+      {
+        "shift_id": "S03",
+        "product": "Корпус",
+        "start": "2026-11-02T08:00:00+05:00",
+        "oee": 0.8039,
+        "availability": 0.9111,
+        "performance": 0.9024,
+        "quality": 0.9777,
+        "oee_pct": 80.39,
+        "good": 1447,
+        "target_good": 1500,
+        "shortfall": 53,
+        "downtime_min": 40.0,
+        "data_complete": true,
+        "coverage_pct": 100.0
+      }
     ]
-  }
+  },
+  {"machine_id": "TPA-02", "...": "..."}
 ]
 ```
 
 ### GET /api/shifts/{shift_id}/slow-cycles
 
-Циклы с `duration_s > ideal_cycle_s × ratio` (по умолчанию `SLOW_CYCLE_RATIO` из `.env`, параметр `?ratio=` переопределяет). Показывают потери производительности. Пример для S03:
+Циклы с `duration_s > ideal_cycle_s × ratio` — потери производительности. `ratio` по умолчанию берётся из `SLOW_CYCLE_RATIO` (1.2), параметр `?ratio=` (> 1) его переопределяет.
+- `periods` — подряд идущие медленные циклы, их удобно показать на таймлайне;
+- `lost_pieces_equiv` — сколько изделий можно было сделать за потерянное время при идеальном цикле;
+- `performance_loss_s` — вся потеря производительности смены (run_time − идеальное время).
 
-```json
+В S01 медленные циклы объясняют её целиком: 2400 с = 160 шт, отсюда производительность 90 %.
+
+```bash
+curl http://localhost:8000/api/shifts/S01/slow-cycles
+```
+
+```jsonc
 {
-  "shift_id": "S03",
-  "ideal_cycle_s": 30,
+  "shift_id": "S01",
+  "ideal_cycle_s": 30.0,
   "ratio": 1.2,
   "threshold_s": 36.0,
-  "cycles_total": 740,
+  "cycles_total": 720,
   "slow_cycles_count": 240,
   "lost_seconds": 2400.0,
   "lost_pieces_equiv": 160.0,
-  "items": [
-    {"cycle_no": 72, "end": "2026-11-02T08:36:10+05:00", "duration_s": 40, "excess_s": 10}
+  "performance_loss_s": 2400.0,
+  "periods": [
+    {
+      "from_cycle": 88,
+      "to_cycle": 147,
+      "start": "2026-11-01T08:43:30+05:00",
+      "end": "2026-11-01T09:23:30+05:00",
+      "cycles": 60,
+      "avg_duration_s": 40.0,
+      "lost_s": 600.0
+    },
+    {
+      "from_cycle": 265,
+      "to_cycle": 324,
+      "start": "2026-11-01T10:52:00+05:00",
+      "end": "2026-11-01T11:32:00+05:00",
+      "cycles": 60,
+      "avg_duration_s": 40.0,
+      "lost_s": 600.0
+    },
+    {
+      "from_cycle": 439,
+      "to_cycle": 498,
+      "start": "2026-11-01T12:59:00+05:00",
+      "end": "2026-11-01T13:39:00+05:00",
+      "cycles": 60,
+      "avg_duration_s": 40.0,
+      "lost_s": 600.0
+    },
+    {
+      "from_cycle": 619,
+      "to_cycle": 678,
+      "start": "2026-11-01T14:59:00+05:00",
+      "end": "2026-11-01T15:39:00+05:00",
+      "cycles": 60,
+      "avg_duration_s": 40.0,
+      "lost_s": 600.0
+    }
+  ],
+  "items": [  // фрагмент: 2 из 240
+    {
+      "cycle_no": 88,
+      "end": "2026-11-01T08:44:10+05:00",
+      "duration_s": 40.0,
+      "excess_s": 10.0
+    },
+    {
+      "cycle_no": 89,
+      "end": "2026-11-01T08:44:50+05:00",
+      "duration_s": 40.0,
+      "excess_s": 10.0
+    }
   ]
 }
 ```
