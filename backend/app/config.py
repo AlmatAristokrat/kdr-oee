@@ -1,8 +1,10 @@
 """Настройки приложения из переменных окружения и файла .env в корне проекта."""
 
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -62,3 +64,17 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def plant_tz() -> ZoneInfo:
+    return ZoneInfo(get_settings().plant_timezone)
+
+
+def to_plant_time(value: datetime) -> datetime:
+    """Время в часовом поясе завода — так его видит мастер."""
+    return value.astimezone(plant_tz())
+
+
+def fmt_hm(value: datetime) -> str:
+    """Короткий формат для сообщений: 09:40."""
+    return to_plant_time(value).strftime("%H:%M")

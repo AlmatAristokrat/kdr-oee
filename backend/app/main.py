@@ -1,14 +1,18 @@
 """Точка входа FastAPI: uvicorn app.main:app --reload"""
 
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app import __version__
-from app.api import health
+from app.api import health, imports
 from app.config import get_settings
 from app.db import init_db
+from app.importer import ImportSourceError, ImportValidationError
 
 
 @asynccontextmanager
@@ -33,4 +37,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# --- Единый формат ошибок: {"detail": "<по-русски>", "errors": [...]} ---------------------------
+
+
+@app.exception_handler(ImportValidationError)
+async def _import_validation_error(_request: Request, exc: ImportValidationError) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"detail": str(exc), "errors": [asdict(e) for e in exc.errors]})
+
+
+@app.exception_handler(ImportSourceError)
+async def _import_source_error(_request: Request, exc: ImportSourceError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+@app.exception_handler(RequestValidationError)
+async def _request_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+    parts = [f"{'.'.join(map(str, e['loc']))} — {e['msg']}" for e in errors]
+    return JSONResponse(status_code=422, content={"detail": "Некорректный запрос: " + "; ".join(parts),
+                                                  "errors": errors})
+
+
 app.include_router(health.router, prefix="/api")
+app.include_router(imports.router, prefix="/api")
