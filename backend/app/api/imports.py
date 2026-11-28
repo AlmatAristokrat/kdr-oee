@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from starlette.datastructures import UploadFile
 from app.db import get_session
 from app.importer import ImportResult, import_files, import_path
 from app.schemas import ErrorResponse, ImportPathRequest, ImportResponse
+from app.stop_service import ClassificationStats, classify_shift_keys
 
 router = APIRouter(tags=["импорт"])
 
@@ -32,11 +33,12 @@ _OPENAPI_BODY = {
 }
 
 
-def _to_response(result: ImportResult) -> ImportResponse:
+def _to_response(result: ImportResult, stats: ClassificationStats | None) -> ImportResponse:
     return ImportResponse.model_validate({
         "source": result.source,
         "shifts": result.shifts,
         "files": {k: asdict(v) for k, v in result.files.items()},
+        "classification": asdict(stats) if stats else None,
         "warnings": [asdict(w) for w in result.warnings],
     })
 
@@ -50,7 +52,11 @@ def _to_response(result: ImportResult) -> ImportResponse:
     responses={400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}, 415: {"model": ErrorResponse}},
     openapi_extra=_OPENAPI_BODY,
 )
-async def import_data(request: Request, session: Session = Depends(get_session)) -> ImportResponse:
+async def import_data(
+    request: Request,
+    classify: bool = Query(default=True, description="Сразу классифицировать остановки загруженных смен"),
+    session: Session = Depends(get_session),
+) -> ImportResponse:
     content_type = request.headers.get("content-type", "")
 
     if content_type.startswith("multipart/form-data"):
@@ -72,4 +78,5 @@ async def import_data(request: Request, session: Session = Depends(get_session))
     else:
         raise HTTPException(415, "Поддерживаются multipart/form-data (поле files) и application/json ({\"path\": ...})")
 
-    return _to_response(result)
+    stats = await run_in_threadpool(classify_shift_keys, session, result.shift_keys) if classify else None
+    return _to_response(result, stats)

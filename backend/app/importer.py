@@ -82,6 +82,7 @@ class ImportResult:
     files: dict[str, TableStats]
     warnings: list[ImportIssue] = field(default_factory=list)
     run_id: int | None = None
+    shift_keys: set[tuple[str, str]] = field(default_factory=set)  # (machine_id, shift_id)
 
 
 # --- Разбор строк -------------------------------------------------------------------------------
@@ -575,6 +576,7 @@ def import_files(session: Session, files: Mapping[str, bytes], source: str) -> I
         files=stats,
         warnings=warnings,
         run_id=run.id,
+        shift_keys=affected,
     )
 
 
@@ -633,16 +635,23 @@ def _print_result(result: ImportResult) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.importer", description="Импорт CSV в OEE-систему")
     parser.add_argument("paths", nargs="+", help="каталог с CSV (например data/basic/S01) или отдельный файл")
+    parser.add_argument("--no-classify", action="store_true", help="не классифицировать остановки после загрузки")
     args = parser.parse_args(argv)
 
     from app.db import SessionLocal, init_db
+    from app.stop_service import classify_shift_keys
 
     init_db()
     exit_code = 0
     for raw in args.paths:
         with SessionLocal() as session:
             try:
-                _print_result(import_path(session, _resolve_cli_path(raw), restrict_to_data_dir=False))
+                result = import_path(session, _resolve_cli_path(raw), restrict_to_data_dir=False)
+                _print_result(result)
+                if not args.no_classify:
+                    stats = classify_shift_keys(session, result.shift_keys)
+                    print(f"Классификация остановок: всего {stats.stops_total}, новых {stats.classified} "
+                          f"(llm {stats.by_source['llm']}, правила {stats.by_source['rules']}), из кеша {stats.cached}")
             except ImportValidationError as exc:
                 exit_code = 1
                 print(f"{raw}: {exc}", file=sys.stderr)

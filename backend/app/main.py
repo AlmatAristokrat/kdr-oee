@@ -9,10 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
-from app.api import health, imports, shifts
+from app.api import health, imports, shifts, stops
 from app.config import get_settings
 from app.db import init_db
 from app.importer import ImportSourceError, ImportValidationError
+from app.oee import CATEGORIES
 from app.queries import ConflictError, NotFoundError
 
 
@@ -64,12 +65,18 @@ async def _conflict(_request: Request, exc: ConflictError) -> JSONResponse:
 
 @app.exception_handler(RequestValidationError)
 async def _request_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    errors = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
-    parts = [f"{'.'.join(map(str, e['loc']))} — {e['msg']}" for e in errors]
-    return JSONResponse(status_code=422, content={"detail": "Некорректный запрос: " + "; ".join(parts),
-                                                  "errors": errors})
+    raw = exc.errors()
+    errors = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in raw]
+    category_error = next((e for e in raw if e["loc"][-1:] == ("category",)), None)
+    if category_error is not None:
+        detail = (f"Недопустимая категория «{category_error.get('input')}». "
+                  f"Допустимые: {', '.join(CATEGORIES)}")
+    else:
+        detail = "Некорректный запрос: " + "; ".join(f"{'.'.join(map(str, e['loc']))} — {e['msg']}" for e in errors)
+    return JSONResponse(status_code=422, content={"detail": detail, "errors": errors})
 
 
 app.include_router(health.router, prefix="/api")
 app.include_router(imports.router, prefix="/api")
 app.include_router(shifts.router, prefix="/api")
+app.include_router(stops.router, prefix="/api")

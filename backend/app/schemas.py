@@ -46,10 +46,18 @@ class TableStatsOut(BaseModel):
     updated: int
 
 
+class ClassificationStatsOut(BaseModel):
+    stops_total: int
+    classified: int
+    cached: int
+    by_source: dict[str, int]
+
+
 class ImportResponse(BaseModel):
     source: str
     shifts: list[str]
     files: dict[str, TableStatsOut]
+    classification: ClassificationStatsOut | None
     warnings: list[ImportIssueOut]
 
 

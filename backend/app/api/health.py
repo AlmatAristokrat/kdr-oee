@@ -2,6 +2,7 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from app import __version__
+from app.ai.classifier import llm_available, model_name
 from app.config import get_settings
 from app.db import engine
 
@@ -22,4 +23,7 @@ def health() -> dict:
         "version": __version__,
         "db": db_status,
         "llm_provider": settings.llm_provider,
+        "llm_model": model_name(settings) or None,
+        # false — остановки классифицируются правилами (ai.source = "rules")
+        "llm_ready": llm_available(settings),
     }

@@ -84,7 +84,7 @@ curl http://localhost:8000/api/health
 ```
 
 ```json
-{"status": "ok", "version": "0.1.0", "db": "ok", "llm_provider": "anthropic"}
+{"status": "ok", "version": "0.1.0", "db": "ok", "llm_provider": "anthropic", "llm_model": "claude-opus-5-5", "llm_ready": true}
 ```
 
 ---
@@ -387,7 +387,7 @@ curl http://localhost:8000/api/stops/S01-D0
     "needs_clarification": false,
     "clarification_question": null,
     "source": "llm",
-    "model": "<LLM_MODEL из .env>",
+    "model": "claude-opus-5-5",
     "classified_at": "2026-11-28T18:02:11+05:00"
   },
 
@@ -418,7 +418,7 @@ curl http://localhost:8000/api/stops/S01-D0
   "needs_clarification": true,
   "clarification_question": "Остановка была из-за защиты гидронасоса или из-за отсутствия материала?",
   "source": "llm",
-  "model": "<LLM_MODEL>",
+  "model": "claude-opus-5-5",
   "classified_at": "2026-11-28T18:05:40+05:00"
 }
 ```
@@ -476,7 +476,7 @@ curl -X POST http://localhost:8000/api/stops/S01-D0/decision \
       "category": "поломка", "confidence": 0.93,
       "explanation": "Станок сообщил о падении давления в контуре (S01-A0), мастер устранял течь (S01-N0) — это неисправность оборудования.",
       "evidence_ids": ["S01-A0", "S01-N0"], "needs_clarification": false, "clarification_question": null,
-      "source": "llm", "model": "<LLM_MODEL>", "classified_at": "2026-11-28T18:02:11+05:00"
+      "source": "llm", "model": "claude-opus-5-5", "classified_at": "2026-11-28T18:02:11+05:00"
     },
     "master_decision": {
       "category": "иное",
