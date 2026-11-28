@@ -9,9 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
-from app.api import health, imports, shifts, stops
+from app.api import events, health, imports, shifts, stops
 from app.config import get_settings
 from app.db import init_db
+from app.events import EventError
 from app.importer import ImportSourceError, ImportValidationError
 from app.oee import CATEGORIES
 from app.queries import ConflictError, NotFoundError
@@ -63,6 +64,11 @@ async def _conflict(_request: Request, exc: ConflictError) -> JSONResponse:
     return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
+@app.exception_handler(EventError)
+async def _event_error(_request: Request, exc: EventError) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
 @app.exception_handler(RequestValidationError)
 async def _request_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
     raw = exc.errors()
@@ -80,3 +86,5 @@ app.include_router(health.router, prefix="/api")
 app.include_router(imports.router, prefix="/api")
 app.include_router(shifts.router, prefix="/api")
 app.include_router(stops.router, prefix="/api")
+app.include_router(events.router, prefix="/api")
+app.include_router(events.ws_router)

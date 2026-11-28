@@ -1,0 +1,89 @@
+"""Живой режим: эмулятор воспроизводит S01, итог совпадает с исходными данными."""
+
+from fastapi.testclient import TestClient
+
+from app.emulator import build_events, prepare, run
+from tests.conftest import S01_DIR
+
+
+def test_emulator_replays_s01(client: TestClient) -> None:
+    prepare(client, S01_DIR)
+    first_stop = None
+    live = {}
+    for event in build_events(S01_DIR):
+        resp = client.post("/api/events", json=event)
+        assert resp.status_code == 200, resp.text
+        live = resp.json()["live"]
+        if first_stop is None and live["current_state"] == "STOP":
+            first_stop = live
+
+    # Первая остановка — в 09:40, как в states.csv
+    assert first_stop["current_record_id"] == "S01-D0"
+    assert first_stop["current_state_since"] == "2026-11-01T09:40:00+05:00"
+    assert first_stop["produced"] == 360  # 180 циклов × 2 гнезда до остановки (часть циклов 40 с вместо 30)
+    # Итог выпуска совпадает со сводкой
+    assert live["produced"] == 1440 and live["cycles_count"] == 720
+    assert live["downtime_min"] == 50 and live["stops_count"] == 2
+
+    summary = client.get("/api/shifts/S01/summary").json()
+    assert summary["oee_pct"] == 76.0 and summary["downtime_min"] == 50
+    # Остановки классифицированы в фоне после закрытия STOP и прихода заметки
+    assert summary["minutes_by_reason"] == {"поломка": 30, "переналадка": 0, "ожидание сырья": 20, "иное": 0}
+
+    timeline = client.get("/api/shifts/S01/timeline").json()["intervals"]
+    assert [(i["record_id"], i["start"][11:16], i["end"][11:16]) for i in timeline] == [
+        ("S01-R0", "08:00", "09:40"), ("S01-D0", "09:40", "10:10"), ("S01-R1", "10:10", "11:50"),
+        ("S01-B", "11:50", "12:20"), ("S01-R2", "12:20", "14:00"), ("S01-D2", "14:00", "14:20"),
+        ("S01-R3", "14:20", "16:00")]
+
+    card = client.get("/api/stops/S01-D0").json()
+    assert card["master_note"]["record_id"] == "S01-N0" and card["machine_message"]["record_id"] == "S01-A0"
+
+
+def test_emulator_after_full_import_resets_facts(client: TestClient) -> None:
+    client.post("/api/import", json={"path": str(S01_DIR)})
+    client.post("/api/stops/S01-D0/decision", json={"category": "иное"})
+
+    live = run(client, S01_DIR, speed=0, verbose=False)  # TestClient — это httpx.Client
+    assert live["produced"] == 1440
+    stops = client.get("/api/shifts/S01/stops").json()
+    assert [s["decided_by_master"] for s in stops] == [False, False]  # reset очистил прежние решения
+
+
+def test_websocket_streams_events(client: TestClient) -> None:
+    prepare(client, S01_DIR)
+    events = build_events(S01_DIR)
+    with client.websocket_connect("/ws/shifts/S01") as ws:
+        snapshot = ws.receive_json()
+        assert snapshot["type"] == "snapshot" and snapshot["live"]["produced"] == 0
+
+        assert events[0]["payload"]["state"] == "RUN" and events[1]["type"] == "cycle"
+        client.post("/api/events", json=events[0])  # RUN в 08:00
+        client.post("/api/events", json=events[1])  # первый цикл
+        first, second = ws.receive_json(), ws.receive_json()
+        assert first["type"] == "event" and first["event"]["payload"]["state"] == "RUN"
+        assert first["live"]["current_state"] == "RUN"
+        assert second["live"]["produced"] == 2
+
+
+def test_event_errors(client: TestClient) -> None:
+    prepare(client, S01_DIR)
+    base = {"machine_id": "TPA-01", "shift_id": "S01", "time": "2026-11-01T08:00:00+05:00"}
+
+    unknown = client.post("/api/events", json={**base, "shift_id": "S99", "type": "state", "payload": {"state": "RUN"}})
+    assert unknown.status_code == 404
+
+    bad = client.post("/api/events", json={**base, "type": "cycle", "payload": {"cycle_no": 0}})
+    assert bad.status_code == 422 and "cycle_no" in bad.json()["detail"]
+
+    naive = client.post("/api/events", json={**base, "time": "2026-11-01T08:00:00", "type": "state",
+                                             "payload": {"state": "RUN"}})
+    assert naive.status_code == 422
+
+    client.post("/api/events", json={**base, "type": "state", "payload": {"record_id": "R", "state": "RUN"}})
+    back = client.post("/api/events", json={**base, "time": "2026-11-01T07:59:00+05:00", "type": "state",
+                                            "payload": {"record_id": "D", "state": "STOP"}})
+    assert back.status_code == 422
+
+    with client.websocket_connect("/ws/shifts/S01") as ws:
+        assert ws.receive_json()["type"] == "snapshot"

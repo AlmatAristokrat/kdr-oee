@@ -69,9 +69,9 @@ cd backend && uvicorn app.main:app --reload --port 8000
 | GET | `/api/stops/{record_id}` | Карточка остановки |
 | POST | `/api/stops/{record_id}/classify` | Перезапустить ИИ |
 | POST | `/api/stops/{record_id}/decision` | Решение мастера |
-| POST | `/api/events` | Приём события от эмулятора **(черновик)** |
-| WS | `/ws/shifts/{shift_id}` | Живые события смены **(черновик)** |
-| POST | `/api/shifts/{shift_id}/reset` | Очистить факты смены перед прогоном эмулятора **(черновик)** |
+| POST | `/api/events` | Приём события от эмулятора |
+| WS | `/ws/shifts/{shift_id}` | Живые события смены |
+| POST | `/api/shifts/{shift_id}/reset` | Очистить факты смены перед прогоном эмулятора |
 | GET | `/api/analytics/machines` | Сравнение станков **(черновик)** |
 | GET | `/api/shifts/{shift_id}/slow-cycles` | Замедленные циклы **(черновик)** |
 
@@ -505,60 +505,103 @@ curl -X POST http://localhost:8000/api/stops/S01-D0/decision \
 
 ---
 
-## Эмулятор: POST /api/events и WS /ws/shifts/{shift_id} (черновик, этап 4)
+## Эмулятор: POST /api/events и WS /ws/shifts/{shift_id}
 
-Эмулятор воспроизводит S01 в ускоренном времени и шлёт события **по одному в порядке возникновения**.
+Эмулятор воспроизводит смену в ускоренном времени и шлёт события **по одному в порядке возникновения**. События пишутся в те же таблицы, что и импорт CSV, поэтому `summary`, `stops`, `timeline` и карточки остановок обновляются сами. ИИ классифицирует остановку в фоне: когда STOP закрылся и когда пришли сообщение или заметка.
+
+Эталонный эмулятор на Python уже есть, его можно запускать на защите или взять за образец:
+
+```bash
+cd backend
+python -m app.emulator data/basic/S01 --speed 600    # 8 ч смены ≈ 48 с; --speed 0 — без пауз
+```
 
 ### Подготовка прогона
 
-1. Сменное задание должно быть в системе: `POST /api/import` с `shifts.csv` и `planned_breaks.csv`.
-2. Если S01 уже загружена целиком, сначала очистить факты: `POST /api/shifts/S01/reset`. Удаляются states, cycles, messages, notes, quality, классификации и решения; задание и перерывы остаются.
+1. Загрузить сменное задание: `POST /api/import?classify=false` с файлами `shifts.csv` и `planned_breaks.csv`.
+2. Очистить факты смены: `POST /api/shifts/S01/reset`. Удаляются states, cycles, messages, notes, quality, классификации и решения мастера; задание и перерывы остаются.
+
+```bash
+curl -X POST http://localhost:8000/api/shifts/S01/reset
+```
+
+```json
+{"shift_id": "S01", "deleted": {"stop_classifications": 2, "master_decisions": 1, "states": 7, "cycles": 720, "messages": 2, "notes": 2, "quality": 1}}
+```
 
 ### Формат события
 
 ```json
 {"type": "state" | "cycle" | "message" | "note" | "quality",
  "machine_id": "TPA-01", "shift_id": "S01",
- "time": "<ISO 8601, момент события>",
+ "time": "<ISO 8601 со смещением, момент события>",
  "payload": {...}}
 ```
 
-| type | time | payload | Источник в CSV |
+| type | time | payload | Откуда в CSV |
 |---|---|---|---|
-| `state` | начало интервала | `{"record_id": "S01-D0", "state": "STOP"}` (необязательно `"end"`) | `states.csv`: событие на `start` каждой строки. Предыдущий открытый интервал закрывается этим `time`. |
+| `state` | начало интервала | `{"record_id": "S01-D0", "state": "STOP"}` | `states.csv`: событие на `start` каждой строки. Предыдущий открытый интервал закрывается этим `time`. |
+| `state` (конец смены) | конец смены | `{"state": "END"}` | `shifts.csv`, `end`. Закрывает последний интервал. |
 | `cycle` | конец цикла | `{"cycle_no": 1, "duration_s": 30, "produced": 2}` | `cycles.csv`, время `end` |
 | `message` | время сообщения | `{"record_id": "S01-A0", "message": "Зафиксировано падение давления в контуре"}` | `messages.csv` |
-| `note` | конец заметки (когда мастер её записал) | `{"record_id": "S01-N0", "start": "...", "end": "...", "comment": "..."}` | `notes.csv`, событие на `end` |
-| `quality` | конец смены | `{"scope": "whole_shift", "produced": 1440, "rejected": 72}` | `quality.csv`, событие на конец смены |
+| `note` | конец заметки (когда мастер её записал) | `{"record_id": "S01-N0", "start": "2026-11-01T09:41:00+05:00", "end": "2026-11-01T10:10:00+05:00", "comment": "Устранили течь, после проверки запустились."}` | `notes.csv`, событие на `end` |
+| `quality` | конец смены | `{"scope": "whole_shift", "produced": 1440, "rejected": 72}` | `quality.csv` |
 
-Последний интервал закрывается концом смены: эмулятор шлёт `{"type": "state", ..., "time": "<конец смены>", "payload": {"state": "END"}}`.
-При равном `time` порядок такой: `state` → `message` → `cycle` → `note` → `quality`.
+`state` принимает `RUN | STOP | BREAK | NO_SIGNAL | END`. Если `record_id` не передан, сервер его сгенерирует.
 
-Ответ `200`:
+**Порядок при одинаковом `time`:** `cycle` → `state` → `message` → `note` → `state END` → `quality`. Цикл, закончившийся ровно в 09:40:00, относится к работе до остановки.
+
+Повторная отправка того же события идемпотентна: ключи те же, что при импорте.
+
+Пример — событие начала первой остановки:
+
+```bash
+curl -X POST http://localhost:8000/api/events -H "Content-Type: application/json" -d '{
+  "type": "state", "machine_id": "TPA-01", "shift_id": "S01",
+  "time": "2026-11-01T09:40:00+05:00", "payload": {"record_id": "S01-D0", "state": "STOP"}}'
+```
+
+Ответ `200` — живые показатели на момент `time`:
 
 ```json
 {
   "accepted": true,
   "live": {
+    "machine_id": "TPA-01",
     "shift_id": "S01",
     "as_of": "2026-11-01T09:40:00+05:00",
     "current_state": "STOP",
     "current_record_id": "S01-D0",
     "current_state_since": "2026-11-01T09:40:00+05:00",
-    "produced": 400,
-    "cycles_count": 200,
+    "produced": 360,
+    "cycles_count": 180,
     "downtime_min": 0.0,
     "run_min": 100.0,
     "no_signal_min": 0.0,
-    "stops_count": 1
+    "stops_count": 1,
+    "availability_so_far": 1.0
   }
 }
 ```
 
+`produced` — выпуск по циклам на текущий момент (годные станут известны после события `quality`), `downtime_min` — закрытые и текущая остановки. После `END` поле `current_state` = `null`.
+
+Ошибки: `404` — смены нет (сначала загрузите `shifts.csv`); `422` — неверный формат, время без смещения, новое состояние раньше начала открытого интервала.
+
 ### WebSocket `/ws/shifts/{shift_id}`
 
-При подключении сервер присылает `{"type": "snapshot", "live": {...}}`, затем на каждое событие `{"type": "event", "event": {<как в POST>}, "live": {...}}`.
-Контроль после прогона: первая остановка начинается в 09:40, итоговый `produced` = 1440, `summary` даёт OEE 76 %.
+```js
+const ws = new WebSocket("ws://localhost:8000/ws/shifts/S01");
+ws.onmessage = (e) => { const msg = JSON.parse(e.data); /* msg.type: "snapshot" | "event" */ };
+```
+
+- при подключении сервер присылает `{"type": "snapshot", "live": {...}}`;
+- затем на каждое событие — `{"type": "event", "event": {<как в POST>}, "live": {...}}`;
+- если смены нет, соединение закрывается с кодом `4404`.
+
+Совет для UI: не перерисовывать весь экран на каждый `cycle`, а обновлять счётчик выпуска. Таймлайн и журнал остановок перезагружать (`GET /timeline`, `GET /stops`) на событиях `state`, `message`, `note`.
+
+Контроль после прогона S01: первая остановка начинается в 09:40, итоговый `produced` = 1440, `summary` даёт простой 50 мин и OEE 76 %.
 
 ---
 
