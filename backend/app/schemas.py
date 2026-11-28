@@ -6,9 +6,10 @@ from typing import Annotated, Literal, get_args
 from pydantic import BaseModel, Field, PlainSerializer
 
 from app.config import to_plant_time
+from app.oee import CATEGORIES
 
 StopCategory = Literal["поломка", "переналадка", "ожидание сырья", "иное"]
-CATEGORIES: tuple[str, ...] = get_args(StopCategory)
+assert get_args(StopCategory) == CATEGORIES, "категории в schemas и oee должны совпадать"
 
 # Все времена в ответах — ISO 8601 в часовом поясе завода: 2026-11-01T09:40:00+05:00
 PlantDatetime = Annotated[
@@ -50,3 +51,181 @@ class ImportResponse(BaseModel):
     shifts: list[str]
     files: dict[str, TableStatsOut]
     warnings: list[ImportIssueOut]
+
+
+# --- Смены --------------------------------------------------------------------------------------
+
+
+def pct(value: float | None) -> float | None:
+    """Доля → проценты с 2 знаками. Округление только здесь, при выводе."""
+    return None if value is None else round(value * 100, 2)
+
+
+class ShiftListItem(BaseModel):
+    machine_id: str
+    shift_id: str
+    product: str
+    start: PlantDatetime
+    end: PlantDatetime
+    oee: float | None
+    oee_pct: float | None
+    data_complete: bool
+    coverage_pct: float
+
+
+class InputValue(BaseModel):
+    value: float | int | None
+    unit: str
+    label: str
+
+
+class ShiftSummary(BaseModel):
+    machine_id: str
+    shift_id: str
+    product: str
+    start: PlantDatetime
+    end: PlantDatetime
+
+    target_good: int
+    good: int | None
+    produced: int | None
+    rejected: int | None
+    shortfall: int | None
+    theoretical_max: float
+    quality_scope: str | None
+
+    shift_duration_min: float
+    break_min: float
+    planned_min: float
+    observed_planned_min: float
+    downtime_min: float
+    run_min: float
+
+    availability: float | None
+    performance: float | None
+    quality: float | None
+    oee: float | None
+    availability_pct: float | None
+    performance_pct: float | None
+    quality_pct: float | None
+    oee_pct: float | None
+
+    stops_count: int
+    minutes_by_reason: dict[str, float]
+    unclassified_min: float
+
+    coverage_pct: float
+    no_signal_min: float
+    data_complete: bool
+
+    cycles_produced: int | None
+    cycles_match_quality: bool | None
+
+    inputs: dict[str, InputValue]
+    calculation: list[str]
+
+
+class TimelineInterval(BaseModel):
+    record_id: str
+    state: str
+    start: PlantDatetime
+    end: PlantDatetime | None
+    duration_min: float | None
+
+
+class MessageOut(BaseModel):
+    record_id: str
+    time: PlantDatetime
+    text: str
+
+
+class NoteOut(BaseModel):
+    record_id: str
+    start: PlantDatetime
+    end: PlantDatetime
+    text: str
+
+
+class Timeline(BaseModel):
+    machine_id: str
+    shift_id: str
+    start: PlantDatetime
+    end: PlantDatetime
+    intervals: list[TimelineInterval]
+    messages: list[MessageOut]
+    notes: list[NoteOut]
+
+
+# --- Остановки ----------------------------------------------------------------------------------
+
+
+class StopListItem(BaseModel):
+    record_id: str
+    start: PlantDatetime
+    end: PlantDatetime | None
+    duration_min: float
+    ai_category: StopCategory | None
+    final_category: StopCategory | None
+    decided_by_master: bool
+    needs_clarification: bool
+
+
+class MatchedNoteOut(NoteOut):
+    overlap_min: float
+
+
+class AiResultOut(BaseModel):
+    category: StopCategory
+    confidence: float
+    explanation: str
+    evidence_ids: list[str]
+    needs_clarification: bool
+    clarification_question: str | None
+    source: Literal["llm", "rules"]
+    model: str | None
+    classified_at: PlantDatetime
+
+
+class MasterDecisionOut(BaseModel):
+    category: StopCategory
+    comment: str | None
+    author: str
+    decided_at: PlantDatetime
+
+
+class StopCard(BaseModel):
+    record_id: str
+    machine_id: str
+    shift_id: str
+    start: PlantDatetime
+    end: PlantDatetime | None
+    duration_s: float
+    duration_min: float
+    machine_message: MessageOut | None
+    extra_messages: list[MessageOut]
+    master_note: MatchedNoteOut | None
+    ai: AiResultOut | None
+    master_decision: MasterDecisionOut | None
+    decision_history: list[MasterDecisionOut]
+    final_category: StopCategory | None
+    categories: list[str] = Field(default_factory=lambda: list(CATEGORIES))
+
+
+class DecisionRequest(BaseModel):
+    category: StopCategory
+    comment: str | None = Field(default=None, max_length=2000)
+    author: str = Field(default="мастер", min_length=1, max_length=128)
+
+
+class ShiftReasons(BaseModel):
+    shift_id: str
+    downtime_min: float
+    oee: float | None
+    oee_pct: float | None
+    minutes_by_reason: dict[str, float]
+    unclassified_min: float
+
+
+class DecisionResponse(BaseModel):
+    stop: StopCard
+    shift: ShiftReasons

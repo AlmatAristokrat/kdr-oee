@@ -9,10 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
-from app.api import health, imports
+from app.api import health, imports, shifts
 from app.config import get_settings
 from app.db import init_db
 from app.importer import ImportSourceError, ImportValidationError
+from app.queries import ConflictError, NotFoundError
 
 
 @asynccontextmanager
@@ -51,6 +52,16 @@ async def _import_source_error(_request: Request, exc: ImportSourceError) -> JSO
     return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
 
+@app.exception_handler(NotFoundError)
+async def _not_found(_request: Request, exc: NotFoundError) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@app.exception_handler(ConflictError)
+async def _conflict(_request: Request, exc: ConflictError) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
 @app.exception_handler(RequestValidationError)
 async def _request_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
     errors = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
@@ -61,3 +72,4 @@ async def _request_validation_error(_request: Request, exc: RequestValidationErr
 
 app.include_router(health.router, prefix="/api")
 app.include_router(imports.router, prefix="/api")
+app.include_router(shifts.router, prefix="/api")
