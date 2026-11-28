@@ -1,0 +1,64 @@
+"""Настройки приложения из переменных окружения и файла .env в корне проекта."""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/app/config.py -> корень репозитория
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_project_path(path: str | Path) -> Path:
+    """Относительные пути считаем от корня проекта, а не от текущего каталога."""
+    p = Path(path)
+    return p if p.is_absolute() else (PROJECT_ROOT / p).resolve()
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    database_url: str = "sqlite:///./oee.db"
+    data_dir: str = "./data"
+    plant_timezone: str = "Asia/Almaty"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    llm_provider: Literal["none", "anthropic", "openai", "ollama"] = "none"
+    llm_model: str = ""
+    llm_timeout_s: float = 20.0
+    anthropic_api_key: str = ""
+    openai_api_key: str = ""
+    ollama_base_url: str = "http://localhost:11434/v1"
+
+    slow_cycle_ratio: float = 1.2
+
+    auto_import_on_start: bool = False
+    auto_import_path: str = "data/basic/S01"
+
+    @property
+    def resolved_database_url(self) -> str:
+        """sqlite:///./x.db -> абсолютный путь от корня проекта; остальные URL без изменений."""
+        prefix = "sqlite:///"
+        if self.database_url.startswith(prefix):
+            raw = self.database_url[len(prefix):]
+            if raw and raw != ":memory:" and not raw.startswith("/"):
+                return prefix + str(resolve_project_path(raw))
+        return self.database_url
+
+    @property
+    def resolved_data_dir(self) -> Path:
+        return resolve_project_path(self.data_dir)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

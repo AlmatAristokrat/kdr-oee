@@ -1,0 +1,608 @@
+# API OEE-системы — контракт для фронтенда
+
+Базовый URL: `http://localhost:8000`. Все пути с префиксом `/api`. Swagger: <http://localhost:8000/docs>.
+CORS открыт для `http://localhost:5173` (список — `CORS_ORIGINS` в `.env`).
+
+Примеры ответов посчитаны на контрольной смене **S01 (TPA-01)**.
+
+> Статус: контракт v0.1 (этап 0). Разделы с пометкой **(черновик)** уточняются на этапах 4–5.
+
+---
+
+## Запуск бэкенда локально за 3 команды
+
+Нужен Python 3.11+. Команды выполняются из корня репозитория:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+cp .env.example .env && (cd backend && python -m app.importer data/basic/S01)
+cd backend && uvicorn app.main:app --reload --port 8000
+```
+
+Проверка: `curl http://localhost:8000/api/health`.
+Без ключа LLM (`LLM_PROVIDER=none`) всё работает: причины остановок определяются правилами, в ответе `ai.source = "rules"`.
+
+---
+
+## Общие соглашения
+
+| Что | Правило |
+|---|---|
+| Время | ISO 8601 со смещением завода: `2026-11-01T09:40:00+05:00`. Интервалы `[start, end)`: начало включено, конец исключён. |
+| Длительности | `*_s` — секунды, `*_min` — минуты (число, может быть дробным). Минуты остановок считаются строго по границам STOP из журнала состояний. |
+| Доли и проценты | `availability`, `performance`, `quality`, `oee` — **доля 0…1 без округления** (для расчётов). Поля `*_pct` — проценты, округлённые до 2 знаков (для показа). |
+| Категории остановок | Ровно 4 значения: `"поломка"`, `"переналадка"`, `"ожидание сырья"`, `"иное"`. |
+| Идентификаторы | `shift_id` (например `S01`) уникален в системе; `record_id` (`S01-D0`, `S01-A0`, `S01-N0`) — уникальный номер исходной записи. |
+| Ошибки | Всегда JSON `{"detail": "<текст по-русски>", "errors": [...]?}`. `errors` — детали (необязательно). |
+
+### Коды ошибок
+
+| Код | Когда |
+|---|---|
+| `400` | Некорректные данные импорта (нет колонок, неверное время, `end ≤ start`, пересечение интервалов). Ничего не записано. |
+| `404` | Смена / остановка / путь не найдены. |
+| `409` | Конфликт: например, `shift_id` встречается у двух станков — нужен `?machine_id=`. |
+| `422` | Неверный формат запроса (например, недопустимая категория). |
+| `500` | Внутренняя ошибка. LLM-ошибки сюда **не** попадают — срабатывает fallback на правила. |
+
+Пример `422`:
+
+```json
+{
+  "detail": "Недопустимая категория «авария». Допустимые: поломка, переналадка, ожидание сырья, иное",
+  "errors": [{"loc": ["body", "category"], "msg": "Input should be 'поломка', 'переналадка', 'ожидание сырья' or 'иное'"}]
+}
+```
+
+---
+
+## Сводка эндпоинтов
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/api/health` | Проверка сервиса |
+| POST | `/api/import` | Загрузка CSV (файлы или путь), идемпотентно |
+| GET | `/api/shifts` | Список смен |
+| GET | `/api/shifts/{shift_id}/summary` | Экран смены: план/факт, OEE, минуты по причинам, исходные величины |
+| GET | `/api/shifts/{shift_id}/timeline` | Интервалы состояний для таймлайна |
+| GET | `/api/shifts/{shift_id}/stops` | Журнал остановок |
+| GET | `/api/stops/{record_id}` | Карточка остановки |
+| POST | `/api/stops/{record_id}/classify` | Перезапустить ИИ |
+| POST | `/api/stops/{record_id}/decision` | Решение мастера |
+| POST | `/api/events` | Приём события от эмулятора **(черновик)** |
+| WS | `/ws/shifts/{shift_id}` | Живые события смены **(черновик)** |
+| POST | `/api/shifts/{shift_id}/reset` | Очистить факты смены перед прогоном эмулятора **(черновик)** |
+| GET | `/api/analytics/machines` | Сравнение станков **(черновик)** |
+| GET | `/api/shifts/{shift_id}/slow-cycles` | Замедленные циклы **(черновик)** |
+
+---
+
+## GET /api/health
+
+```bash
+curl http://localhost:8000/api/health
+```
+
+```json
+{"status": "ok", "version": "0.1.0", "db": "ok", "llm_provider": "anthropic"}
+```
+
+---
+
+## POST /api/import
+
+Загружает набор CSV. Повторная загрузка тех же файлов **не дублирует** записи: строки обновляются по ключам (см. таблицу). Импорт атомарный: при любой ошибке валидации ничего не записывается. Можно грузить неполный набор: например, только `notes.csv` при переносе журнала мастера. Смена, на которую ссылаются строки, должна уже быть в БД или в этой же загрузке.
+
+**Классификация сразу при импорте.** После записи данных ИИ размечает остановки затронутых смен, и результат кешируется, поэтому экран смены открывается мгновенно. Повторно ИИ вызывается только для тех остановок, у которых изменились исходные данные: границы STOP, привязанное сообщение или заметка. Повторный импорт тех же файлов модель не вызывает (`classified: 0`). Если LLM недоступен, срабатывают правила, и импорт не падает. Параметр `?classify=false` отключает классификацию (например, для быстрой массовой загрузки). Классифицировать вживую на защите — `POST /api/stops/{record_id}/classify?force=true`.
+
+| Файл | Ключ upsert |
+|---|---|
+| `shifts.csv` | `(machine_id, shift_id)` |
+| `planned_breaks.csv` | `(machine_id, shift_id, start)` |
+| `states.csv` | `record_id` |
+| `messages.csv` | `record_id` |
+| `notes.csv` | `record_id` |
+| `quality.csv` | `(machine_id, shift_id)` |
+| `cycles.csv` | `(machine_id, shift_id, cycle_no)` |
+
+**Вариант А — файлы** (`multipart/form-data`, поле `files` повторяется; имя файла определяет тип):
+
+```bash
+curl -X POST http://localhost:8000/api/import \
+  -F "files=@data/basic/S01/shifts.csv" -F "files=@data/basic/S01/planned_breaks.csv" \
+  -F "files=@data/basic/S01/states.csv" -F "files=@data/basic/S01/messages.csv" \
+  -F "files=@data/basic/S01/notes.csv"  -F "files=@data/basic/S01/quality.csv" \
+  -F "files=@data/basic/S01/cycles.csv"
+```
+
+**Вариант Б — путь на сервере** (`application/json`; путь от корня проекта, только внутри `DATA_DIR`):
+
+```bash
+curl -X POST http://localhost:8000/api/import \
+  -H "Content-Type: application/json" -d '{"path": "data/basic/S01"}'
+```
+
+Ответ `200` (первая загрузка S01):
+
+```json
+{
+  "source": "data/basic/S01",
+  "shifts": ["S01"],
+  "files": {
+    "shifts":         {"rows": 1,   "inserted": 1,   "updated": 0},
+    "planned_breaks": {"rows": 1,   "inserted": 1,   "updated": 0},
+    "states":         {"rows": 7,   "inserted": 7,   "updated": 0},
+    "messages":       {"rows": 2,   "inserted": 2,   "updated": 0},
+    "notes":          {"rows": 2,   "inserted": 2,   "updated": 0},
+    "quality":        {"rows": 1,   "inserted": 1,   "updated": 0},
+    "cycles":         {"rows": 720, "inserted": 720, "updated": 0}
+  },
+  "classification": {"stops_total": 2, "classified": 2, "cached": 0, "by_source": {"llm": 2, "rules": 0}},
+  "warnings": []
+}
+```
+
+При повторной загрузке те же `rows`, `inserted: 0`, `updated` = `rows`, а в `classification` — `"classified": 0, "cached": 2`.
+
+Предупреждения не блокируют импорт. Пример:
+
+```json
+"warnings": [
+  {"code": "cycles_mismatch", "file": "cycles.csv", "machine_id": "TPA-01", "shift_id": "S01",
+   "message": "Сумма produced по циклам (1438) не совпадает со сводкой качества (1440)"}
+]
+```
+
+Ошибка `400`:
+
+```json
+{
+  "detail": "Импорт отклонён: 2 ошибки, данные не записаны",
+  "errors": [
+    {"code": "missing_columns", "file": "states.csv", "row": null, "message": "Нет обязательных колонок: state"},
+    {"code": "end_not_after_start", "file": "notes.csv", "row": 3, "message": "end (09:41) должен быть позже start (10:10)"}
+  ]
+}
+```
+
+`row` — номер строки в файле (заголовок — строка 1).
+
+---
+
+## GET /api/shifts
+
+Параметр: `machine_id` (необязательно) — фильтр по станку.
+
+```bash
+curl http://localhost:8000/api/shifts
+```
+
+```json
+[
+  {
+    "machine_id": "TPA-01",
+    "shift_id": "S01",
+    "product": "Корпус",
+    "start": "2026-11-01T08:00:00+05:00",
+    "end": "2026-11-01T16:00:00+05:00",
+    "oee": 0.76,
+    "oee_pct": 76.0,
+    "data_complete": true,
+    "coverage_pct": 100.0
+  }
+]
+```
+
+---
+
+## GET /api/shifts/{shift_id}/summary
+
+Экран смены. Здесь всё, чтобы объяснить расчёт жюри: исходные величины с единицами (`inputs`) и формулы с подставленными числами (`calculation`).
+
+```bash
+curl http://localhost:8000/api/shifts/S01/summary
+```
+
+```json
+{
+  "machine_id": "TPA-01",
+  "shift_id": "S01",
+  "product": "Корпус",
+  "start": "2026-11-01T08:00:00+05:00",
+  "end": "2026-11-01T16:00:00+05:00",
+
+  "target_good": 1500,
+  "good": 1368,
+  "produced": 1440,
+  "rejected": 72,
+  "shortfall": 132,
+  "theoretical_max": 1800,
+  "quality_scope": "whole_shift",
+
+  "shift_duration_min": 480.0,
+  "break_min": 30.0,
+  "planned_min": 450.0,
+  "observed_planned_min": 450.0,
+  "downtime_min": 50.0,
+  "run_min": 400.0,
+
+  "availability": 0.8888888888888888,
+  "performance": 0.9,
+  "quality": 0.95,
+  "oee": 0.76,
+  "availability_pct": 88.89,
+  "performance_pct": 90.0,
+  "quality_pct": 95.0,
+  "oee_pct": 76.0,
+
+  "stops_count": 2,
+  "minutes_by_reason": {"поломка": 30.0, "переналадка": 0.0, "ожидание сырья": 20.0, "иное": 0.0},
+  "unclassified_min": 0.0,
+
+  "coverage_pct": 100.0,
+  "no_signal_min": 0.0,
+  "data_complete": true,
+
+  "cycles_produced": 1440,
+  "cycles_match_quality": true,
+
+  "inputs": {
+    "planned_seconds":       {"value": 27000, "unit": "с",   "label": "Плановое время (перерыв уже вычтен)"},
+    "downtime_s":            {"value": 3000,  "unit": "с",   "label": "Простои STOP"},
+    "run_time_s":            {"value": 24000, "unit": "с",   "label": "Время работы = плановое − простои"},
+    "ideal_cycle_s":         {"value": 30,    "unit": "с",   "label": "Идеальный цикл"},
+    "active_cavities":       {"value": 2,     "unit": "шт",  "label": "Активные гнёзда"},
+    "ideal_time_per_piece_s":{"value": 15.0,  "unit": "с/шт","label": "Идеальное время на изделие = цикл / гнёзда"},
+    "ideal_time_s":          {"value": 21600.0,"unit": "с",  "label": "Идеальное время на весь выпуск"},
+    "produced":              {"value": 1440,  "unit": "шт",  "label": "Выпуск всего"},
+    "good":                  {"value": 1368,  "unit": "шт",  "label": "Годные = выпуск − брак"}
+  },
+  "calculation": [
+    "Плановое время: 27000 с = 450 мин (смена 480 мин − перерыв 30 мин)",
+    "Время работы: 450 − 50 = 400 мин",
+    "Доступность = 400 / 450 = 88,89 %",
+    "Производительность = 15 с/шт × 1440 шт / 24000 с = 21600 / 24000 = 90,00 %",
+    "Качество = 1368 / 1440 = 95,00 %",
+    "OEE = 0,8889 × 0,9000 × 0,9500 = 76,00 %",
+    "Теоретический максимум = 27000 с / 15 с/шт = 1800 шт",
+    "Недовыпуск = max(0, 1500 − 1368) = 132 шт"
+  ]
+}
+```
+
+Поля:
+
+- `minutes_by_reason` — всегда 4 ключа. Остановка учитывается по `final_category`: решение мастера, а если его нет — категория ИИ. Сумма `minutes_by_reason` + `unclassified_min` = `downtime_min`.
+- `data_complete = false`, если в плановом времени есть `NO_SIGNAL`. Тогда `coverage_pct < 100`, а `observed_planned_min = planned_min − no_signal_min`. Доступность и производительность считаются по наблюдаемой части смены (правило описано в README → «Допущения»). Фронту стоит показать плашку «Неполные данные: покрытие 77,78 %».
+- Остановки классифицируются при импорте, поэтому `summary` и `stops` только читают кеш и ИИ не вызывают. `unclassified_min > 0` бывает только после импорта с `?classify=false` или для STOP, пришедших от эмулятора и ещё не закрытых.
+
+---
+
+## GET /api/shifts/{shift_id}/timeline
+
+```bash
+curl http://localhost:8000/api/shifts/S01/timeline
+```
+
+```json
+{
+  "machine_id": "TPA-01",
+  "shift_id": "S01",
+  "start": "2026-11-01T08:00:00+05:00",
+  "end": "2026-11-01T16:00:00+05:00",
+  "intervals": [
+    {"record_id": "S01-R0", "state": "RUN",   "start": "2026-11-01T08:00:00+05:00", "end": "2026-11-01T09:40:00+05:00", "duration_min": 100.0},
+    {"record_id": "S01-D0", "state": "STOP",  "start": "2026-11-01T09:40:00+05:00", "end": "2026-11-01T10:10:00+05:00", "duration_min": 30.0},
+    {"record_id": "S01-R1", "state": "RUN",   "start": "2026-11-01T10:10:00+05:00", "end": "2026-11-01T11:50:00+05:00", "duration_min": 100.0},
+    {"record_id": "S01-B",  "state": "BREAK", "start": "2026-11-01T11:50:00+05:00", "end": "2026-11-01T12:20:00+05:00", "duration_min": 30.0},
+    {"record_id": "S01-R2", "state": "RUN",   "start": "2026-11-01T12:20:00+05:00", "end": "2026-11-01T14:00:00+05:00", "duration_min": 100.0},
+    {"record_id": "S01-D2", "state": "STOP",  "start": "2026-11-01T14:00:00+05:00", "end": "2026-11-01T14:20:00+05:00", "duration_min": 20.0},
+    {"record_id": "S01-R3", "state": "RUN",   "start": "2026-11-01T14:20:00+05:00", "end": "2026-11-01T16:00:00+05:00", "duration_min": 100.0}
+  ],
+  "messages": [
+    {"record_id": "S01-A0", "time": "2026-11-01T09:40:07+05:00", "text": "Зафиксировано падение давления в контуре"},
+    {"record_id": "S01-A2", "time": "2026-11-01T14:00:07+05:00", "text": "Нижний уровень в бункере"}
+  ],
+  "notes": [
+    {"record_id": "S01-N0", "start": "2026-11-01T09:41:00+05:00", "end": "2026-11-01T10:10:00+05:00", "text": "Устранили течь, после проверки запустились."},
+    {"record_id": "S01-N2", "start": "2026-11-01T14:01:00+05:00", "end": "2026-11-01T14:20:00+05:00", "text": "Гранулу подвезли только к концу остановки."}
+  ]
+}
+```
+
+`state` ∈ `RUN | STOP | BREAK | NO_SIGNAL`. В живом режиме у последнего интервала может быть `"end": null`: состояние ещё длится.
+
+---
+
+## GET /api/shifts/{shift_id}/stops
+
+```bash
+curl http://localhost:8000/api/shifts/S01/stops
+```
+
+```json
+[
+  {
+    "record_id": "S01-D0",
+    "start": "2026-11-01T09:40:00+05:00",
+    "end": "2026-11-01T10:10:00+05:00",
+    "duration_min": 30.0,
+    "ai_category": "поломка",
+    "final_category": "поломка",
+    "decided_by_master": false,
+    "needs_clarification": false
+  },
+  {
+    "record_id": "S01-D2",
+    "start": "2026-11-01T14:00:00+05:00",
+    "end": "2026-11-01T14:20:00+05:00",
+    "duration_min": 20.0,
+    "ai_category": "ожидание сырья",
+    "final_category": "ожидание сырья",
+    "decided_by_master": false,
+    "needs_clarification": false
+  }
+]
+```
+
+---
+
+## GET /api/stops/{record_id}
+
+Карточка остановки: обе исходные записи, вывод ИИ, решение мастера и история решений.
+
+```bash
+curl http://localhost:8000/api/stops/S01-D0
+```
+
+```json
+{
+  "record_id": "S01-D0",
+  "machine_id": "TPA-01",
+  "shift_id": "S01",
+  "start": "2026-11-01T09:40:00+05:00",
+  "end": "2026-11-01T10:10:00+05:00",
+  "duration_s": 1800,
+  "duration_min": 30.0,
+
+  "machine_message": {
+    "record_id": "S01-A0",
+    "time": "2026-11-01T09:40:07+05:00",
+    "text": "Зафиксировано падение давления в контуре"
+  },
+  "extra_messages": [],
+  "master_note": {
+    "record_id": "S01-N0",
+    "start": "2026-11-01T09:41:00+05:00",
+    "end": "2026-11-01T10:10:00+05:00",
+    "text": "Устранили течь, после проверки запустились.",
+    "overlap_min": 29.0
+  },
+
+  "ai": {
+    "category": "поломка",
+    "confidence": 0.93,
+    "explanation": "Станок сообщил о падении давления в контуре (S01-A0), мастер устранял течь (S01-N0) — это неисправность оборудования.",
+    "evidence_ids": ["S01-A0", "S01-N0"],
+    "needs_clarification": false,
+    "clarification_question": null,
+    "source": "llm",
+    "model": "<LLM_MODEL из .env>",
+    "classified_at": "2026-11-28T18:02:11+05:00"
+  },
+
+  "master_decision": null,
+  "decision_history": [],
+  "final_category": "поломка",
+  "categories": ["поломка", "переналадка", "ожидание сырья", "иное"]
+}
+```
+
+Поля:
+
+- `machine_message` — сообщение контроллера, у которого `time` попадает в `[start, end)` этой остановки. Если таких несколько, здесь первое по времени, остальные в `extra_messages`. Если нет ни одного — `null`.
+- `master_note` — заметка мастера с наибольшим пересечением интервала с остановкой (`overlap_min`). Если пересечений нет — `null`.
+- `ai.source`: `"llm"` — ответила модель; `"rules"` — правила по ключевым словам (LLM не настроен, недоступен или дважды вернул невалидный ответ).
+- `ai.needs_clarification = true`, если записи противоречат друг другу, одной из них нет или заметка неинформативна. Тогда в `clarification_question` лежит вопрос мастеру, а `category` — наиболее вероятная категория с пониженной `confidence`. UI стоит подсветить такую остановку.
+- `ai` может быть `null` только если остановку ещё не классифицировали (импорт с `?classify=false` или открытый STOP от эмулятора). Тогда UI показывает кнопку «Классифицировать» → `POST /api/stops/{record_id}/classify`.
+- `final_category` = `master_decision.category`, если решение мастера есть, иначе `ai.category`.
+
+Пример карточки с противоречием (S04-D2, advanced):
+
+```json
+"ai": {
+  "category": "поломка",
+  "confidence": 0.55,
+  "explanation": "Станок сообщил о срабатывании защиты гидронасоса (S04-A2), но в журнале мастера указано ожидание материала (S04-N2) — записи противоречат друг другу.",
+  "evidence_ids": ["S04-A2", "S04-N2"],
+  "needs_clarification": true,
+  "clarification_question": "Остановка была из-за защиты гидронасоса или из-за отсутствия материала?",
+  "source": "llm",
+  "model": "<LLM_MODEL>",
+  "classified_at": "2026-11-28T18:05:40+05:00"
+}
+```
+
+---
+
+## POST /api/stops/{record_id}/classify
+
+Кнопка «Переклассифицировать». Без `force` возвращает кешированный результат, если он есть. С `force=true` всегда вызывает модель заново: так на защите можно показать вызов LLM вживую. Новый результат сохраняется, старые остаются в истории БД. Решение мастера при этом не сбрасывается: `final_category` по-прежнему берётся из него.
+
+```bash
+curl -X POST "http://localhost:8000/api/stops/S01-D0/classify?force=true"
+```
+
+Ответ `200` — полная карточка остановки (как в `GET /api/stops/{record_id}`).
+
+---
+
+## POST /api/stops/{record_id}/decision
+
+Мастер подтверждает или исправляет категорию. Каждое решение сохраняется отдельной записью (история не перезаписывается), актуальное — последнее. Длительность остановки, `downtime_min` и OEE от категории **не зависят**. Меняется только `minutes_by_reason`.
+
+Тело:
+
+| Поле | Тип | Обязательно | Описание |
+|---|---|---|---|
+| `category` | string | да | одна из 4 категорий |
+| `comment` | string | нет | комментарий мастера |
+| `author` | string | нет | кто принял решение (по умолчанию `"мастер"`) |
+
+Демо-сценарий: мастер меняет S01-D0 с «поломка» на «иное».
+
+```bash
+curl -X POST http://localhost:8000/api/stops/S01-D0/decision \
+  -H "Content-Type: application/json" \
+  -d '{"category": "иное", "comment": "Течь из-за неплотно затянутого соединения после ТО"}'
+```
+
+Ответ `200`:
+
+```json
+{
+  "stop": {
+    "record_id": "S01-D0",
+    "machine_id": "TPA-01",
+    "shift_id": "S01",
+    "start": "2026-11-01T09:40:00+05:00",
+    "end": "2026-11-01T10:10:00+05:00",
+    "duration_s": 1800,
+    "duration_min": 30.0,
+    "machine_message": {"record_id": "S01-A0", "time": "2026-11-01T09:40:07+05:00", "text": "Зафиксировано падение давления в контуре"},
+    "extra_messages": [],
+    "master_note": {"record_id": "S01-N0", "start": "2026-11-01T09:41:00+05:00", "end": "2026-11-01T10:10:00+05:00", "text": "Устранили течь, после проверки запустились.", "overlap_min": 29.0},
+    "ai": {
+      "category": "поломка", "confidence": 0.93,
+      "explanation": "Станок сообщил о падении давления в контуре (S01-A0), мастер устранял течь (S01-N0) — это неисправность оборудования.",
+      "evidence_ids": ["S01-A0", "S01-N0"], "needs_clarification": false, "clarification_question": null,
+      "source": "llm", "model": "<LLM_MODEL>", "classified_at": "2026-11-28T18:02:11+05:00"
+    },
+    "master_decision": {
+      "category": "иное",
+      "comment": "Течь из-за неплотно затянутого соединения после ТО",
+      "author": "мастер",
+      "decided_at": "2026-11-28T18:10:03+05:00"
+    },
+    "decision_history": [
+      {"category": "иное", "comment": "Течь из-за неплотно затянутого соединения после ТО", "author": "мастер", "decided_at": "2026-11-28T18:10:03+05:00"}
+    ],
+    "final_category": "иное",
+    "categories": ["поломка", "переналадка", "ожидание сырья", "иное"]
+  },
+  "shift": {
+    "shift_id": "S01",
+    "downtime_min": 50.0,
+    "oee": 0.76,
+    "oee_pct": 76.0,
+    "minutes_by_reason": {"поломка": 0.0, "переналадка": 0.0, "ожидание сырья": 20.0, "иное": 30.0},
+    "unclassified_min": 0.0
+  }
+}
+```
+
+`decision_history` отсортирована от новых к старым. Ошибки: `404` — нет такой остановки (или `record_id` не STOP), `422` — недопустимая категория.
+
+---
+
+## Эмулятор: POST /api/events и WS /ws/shifts/{shift_id} (черновик, этап 4)
+
+Эмулятор воспроизводит S01 в ускоренном времени и шлёт события **по одному в порядке возникновения**.
+
+### Подготовка прогона
+
+1. Сменное задание должно быть в системе: `POST /api/import` с `shifts.csv` и `planned_breaks.csv`.
+2. Если S01 уже загружена целиком, сначала очистить факты: `POST /api/shifts/S01/reset`. Удаляются states, cycles, messages, notes, quality, классификации и решения; задание и перерывы остаются.
+
+### Формат события
+
+```json
+{"type": "state" | "cycle" | "message" | "note" | "quality",
+ "machine_id": "TPA-01", "shift_id": "S01",
+ "time": "<ISO 8601, момент события>",
+ "payload": {...}}
+```
+
+| type | time | payload | Источник в CSV |
+|---|---|---|---|
+| `state` | начало интервала | `{"record_id": "S01-D0", "state": "STOP"}` (необязательно `"end"`) | `states.csv`: событие на `start` каждой строки. Предыдущий открытый интервал закрывается этим `time`. |
+| `cycle` | конец цикла | `{"cycle_no": 1, "duration_s": 30, "produced": 2}` | `cycles.csv`, время `end` |
+| `message` | время сообщения | `{"record_id": "S01-A0", "message": "Зафиксировано падение давления в контуре"}` | `messages.csv` |
+| `note` | конец заметки (когда мастер её записал) | `{"record_id": "S01-N0", "start": "...", "end": "...", "comment": "..."}` | `notes.csv`, событие на `end` |
+| `quality` | конец смены | `{"scope": "whole_shift", "produced": 1440, "rejected": 72}` | `quality.csv`, событие на конец смены |
+
+Последний интервал закрывается концом смены: эмулятор шлёт `{"type": "state", ..., "time": "<конец смены>", "payload": {"state": "END"}}`.
+При равном `time` порядок такой: `state` → `message` → `cycle` → `note` → `quality`.
+
+Ответ `200`:
+
+```json
+{
+  "accepted": true,
+  "live": {
+    "shift_id": "S01",
+    "as_of": "2026-11-01T09:40:00+05:00",
+    "current_state": "STOP",
+    "current_record_id": "S01-D0",
+    "current_state_since": "2026-11-01T09:40:00+05:00",
+    "produced": 400,
+    "cycles_count": 200,
+    "downtime_min": 0.0,
+    "run_min": 100.0,
+    "no_signal_min": 0.0,
+    "stops_count": 1
+  }
+}
+```
+
+### WebSocket `/ws/shifts/{shift_id}`
+
+При подключении сервер присылает `{"type": "snapshot", "live": {...}}`, затем на каждое событие `{"type": "event", "event": {<как в POST>}, "live": {...}}`.
+Контроль после прогона: первая остановка начинается в 09:40, итоговый `produced` = 1440, `summary` даёт OEE 76 %.
+
+---
+
+## Аналитика (черновик, этап 5)
+
+### GET /api/analytics/machines
+
+Сравнение OEE по станкам и сменам.
+
+```json
+[
+  {
+    "machine_id": "TPA-01",
+    "product": "Корпус",
+    "shifts_count": 5,
+    "avg_oee": 0.0,
+    "avg_availability": 0.0,
+    "avg_performance": 0.0,
+    "avg_quality": 0.0,
+    "total_downtime_min": 0.0,
+    "minutes_by_reason": {"поломка": 0.0, "переналадка": 0.0, "ожидание сырья": 0.0, "иное": 0.0},
+    "shifts": [
+      {"shift_id": "S01", "start": "2026-11-01T08:00:00+05:00", "oee": 0.76, "availability": 0.8889, "performance": 0.9, "quality": 0.95, "data_complete": true}
+    ]
+  }
+]
+```
+
+### GET /api/shifts/{shift_id}/slow-cycles
+
+Циклы с `duration_s > ideal_cycle_s × ratio` (по умолчанию `SLOW_CYCLE_RATIO` из `.env`, параметр `?ratio=` переопределяет). Показывают потери производительности. Пример для S03:
+
+```json
+{
+  "shift_id": "S03",
+  "ideal_cycle_s": 30,
+  "ratio": 1.2,
+  "threshold_s": 36.0,
+  "cycles_total": 740,
+  "slow_cycles_count": 240,
+  "lost_seconds": 2400.0,
+  "lost_pieces_equiv": 160.0,
+  "items": [
+    {"cycle_no": 72, "end": "2026-11-02T08:36:10+05:00", "duration_s": 40, "excess_s": 10}
+  ]
+}
+```

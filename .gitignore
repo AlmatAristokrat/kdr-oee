@@ -1,0 +1,29 @@
+# Секреты и локальная конфигурация
+.env
+.env.*
+!.env.example
+
+# Базы данных
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Данные кейса не храним в репозитории — кладутся локально (см. data/README.md)
+data/*
+!data/README.md
+!data/.gitkeep
+
+# IDE / ОС
+.idea/
+.vscode/
+.DS_Store
