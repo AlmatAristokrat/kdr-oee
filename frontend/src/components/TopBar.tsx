@@ -1,0 +1,147 @@
+import type { LiveMetrics, ShiftListItem, ShiftSummary } from '../api'
+import type { FeedStatus } from '../hooks/useShiftFeed'
+import {
+  fmtDate,
+  fmtDuration,
+  fmtTime,
+  fmtWeekday,
+  stateLabel,
+} from '../format'
+import { IconChevronDown, IconClock, IconRefresh, IconWifi } from './icons'
+
+type Props = {
+  shifts: ShiftListItem[]
+  shiftId: string | null
+  onShiftChange: (shiftId: string) => void
+  summary: ShiftSummary | null
+  live: LiveMetrics | null
+  feedStatus: FeedStatus
+  refreshing: boolean
+  onRefresh: () => void
+}
+
+const feedCopy: Record<FeedStatus, string> = {
+  connecting: 'Подключение',
+  live: 'Live',
+  offline: 'Офлайн',
+  missing: 'Смена не найдена',
+}
+
+export function TopBar({
+  shifts,
+  shiftId,
+  onShiftChange,
+  summary,
+  live,
+  feedStatus,
+  refreshing,
+  onRefresh,
+}: Props) {
+  const currentState = live?.current_state ?? null
+  const since = live?.current_state_since
+  const stateMinutes =
+    since && live?.as_of
+      ? (new Date(live.as_of).getTime() - new Date(since).getTime()) / 60000
+      : null
+  const asOf = live?.as_of ?? summary?.end
+
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <span className="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M16 2.8 28 9.4v13.2L16 29.2 4 22.6V9.4L16 2.8Z" stroke="currentColor" />
+            <path d="M10 21V11h3.2v4.1l4.2-4.1h4.1l-4.9 4.7L22 21h-4.2l-3.4-4.2-1.2 1.1V21H10Z" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
+        <span className="brand-text">
+          <span className="brand-name">KDR<span>OEE</span></span>
+          <span className="brand-sub">ТПА · Радуга</span>
+        </span>
+      </div>
+
+      <div className="shift-heading">
+        <div className="shift-heading-top">
+          <span className="eyebrow">Смена</span>
+          <h1>
+            {summary?.shift_id ?? shiftId ?? '—'}
+            <span className="machine-tag">{summary?.machine_id ?? '—'}</span>
+          </h1>
+        </div>
+        <p className="shift-meta">
+          <span>{summary?.product ?? 'Загрузка смены'}</span>
+          {summary && (
+            <>
+              <span className="meta-divider" />
+              <span>
+                {fmtDate(summary.start)}, {fmtWeekday(summary.start)}
+              </span>
+              <span className="meta-divider" />
+              <span className="mono">
+                {fmtTime(summary.start)}–{fmtTime(summary.end)}
+              </span>
+            </>
+          )}
+        </p>
+      </div>
+
+      <div className="topbar-actions">
+        <div className="shift-picker">
+          <select
+            aria-label="Выбрать смену"
+            value={shiftId ?? ''}
+            onChange={(event) => onShiftChange(event.target.value)}
+          >
+            {shifts.map((shift) => (
+              <option key={`${shift.machine_id}-${shift.shift_id}`} value={shift.shift_id}>
+                {shift.shift_id} · {shift.machine_id} · {shift.product}
+              </option>
+            ))}
+          </select>
+          <IconChevronDown size={14} />
+        </div>
+
+        <div
+          className={`live-pill live-${feedStatus}`}
+          title={
+            feedStatus === 'live'
+              ? 'WebSocket подключён, события эмулятора приходят в реальном времени'
+              : feedStatus === 'connecting'
+                ? 'Подключаемся к WebSocket смены'
+                : 'Живой режим недоступен — данные можно обновить вручную'
+          }
+        >
+          <span className="live-dot" />
+          <span className="live-text">{feedCopy[feedStatus]}</span>
+          {feedStatus === 'live' ? <IconWifi size={13} /> : <IconClock size={13} />}
+        </div>
+
+        {live && (
+          <span className="state-chip" data-state={currentState ?? 'none'}>
+            <span className="state-dot" />
+            {currentState ? stateLabel(currentState) : 'Смена закрыта'}
+            {stateMinutes !== null && currentState && (
+              <span className="state-since">{fmtDuration(stateMinutes)}</span>
+            )}
+          </span>
+        )}
+
+        <button
+          type="button"
+          className={`icon-button ${refreshing ? 'is-spinning' : ''}`}
+          onClick={onRefresh}
+          aria-label="Обновить данные смены"
+          title="Обновить данные"
+        >
+          <IconRefresh size={17} />
+        </button>
+
+        {asOf && (
+          <span className="data-time" title="Последние данные от сервера">
+            данные на <span className="mono">{fmtTime(asOf)}</span>
+          </span>
+        )}
+      </div>
+    </header>
+  )
+}

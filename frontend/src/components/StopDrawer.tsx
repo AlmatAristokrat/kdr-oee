@@ -1,0 +1,622 @@
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import {
+  CATEGORIES,
+  classifyStop,
+  fetchStopCard,
+  saveDecision,
+  type DecisionResponse,
+  type StopCard,
+  type StopCategory,
+} from '../api'
+import { CATEGORY_COLORS, CATEGORY_HINTS, categoryLabel } from '../categories'
+import { fmtDateTime, fmtDuration, fmtNum, fmtPct, fmtTime } from '../format'
+import {
+  IconAlert,
+  IconCheck,
+  IconHistory,
+  IconMachine,
+  IconMessage,
+  IconNote,
+  IconPencil,
+  IconSparkles,
+  IconX,
+} from './icons'
+
+type Props = {
+  recordId: string
+  asOf: string | null
+  onClose: () => void
+  onDecided: (response: DecisionResponse) => void
+}
+
+type Action = 'confirm' | 'correct' | 'classify' | null
+
+export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const [card, setCard] = useState<StopCard | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [category, setCategory] = useState<StopCategory>('иное')
+  const [comment, setComment] = useState('')
+  const [action, setAction] = useState<Action>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [lastResult, setLastResult] = useState<DecisionResponse | null>(null)
+  const [loadNonce, setLoadNonce] = useState(0)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog && !dialog.open) dialog.showModal()
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previous
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setLoadError(null)
+    setCard(null)
+    fetchStopCard(recordId)
+      .then((next) => {
+        if (!cancelled) setCard(next)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setLoadError(error instanceof Error ? error.message : 'Не удалось открыть остановку')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [recordId, loadNonce])
+
+  // ИИ в живом режиме классифицирует в фоне — подтягиваем результат, пока его нет.
+  useEffect(() => {
+    if (!card || card.ai) return
+    let attempts = 0
+    let cancelled = false
+    const timer = window.setInterval(() => {
+      attempts += 1
+      if (attempts > 5) {
+        window.clearInterval(timer)
+        return
+      }
+      fetchStopCard(recordId)
+        .then((next) => {
+          if (!cancelled && next.ai) setCard(next)
+        })
+        .catch(() => {
+          // фоновый опрос не должен мешать карточке
+        })
+    }, 2500)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [card, recordId])
+
+  const startEditing = () => {
+    setCategory(card?.final_category ?? card?.ai?.category ?? 'иное')
+    setComment('')
+    setEditing(true)
+    setActionError(null)
+    setLastResult(null)
+  }
+
+  const confirmAi = async () => {
+    if (!card) return
+    const chosen = card.final_category ?? card.ai?.category
+    if (!chosen) return
+    setAction('confirm')
+    setActionError(null)
+    try {
+      const response = await saveDecision(recordId, chosen)
+      setCard(response.stop)
+      setLastResult(response)
+      onDecided(response)
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Не удалось сохранить решение')
+    } finally {
+      setAction(null)
+    }
+  }
+
+  const submitCorrection = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setAction('correct')
+    setActionError(null)
+    try {
+      const response = await saveDecision(recordId, category, comment)
+      setCard(response.stop)
+      setLastResult(response)
+      setEditing(false)
+      setComment('')
+      onDecided(response)
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Не удалось сохранить решение')
+    } finally {
+      setAction(null)
+    }
+  }
+
+  const runClassification = async () => {
+    setAction('classify')
+    setActionError(null)
+    try {
+      const next = await classifyStop(recordId)
+      setCard(next)
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Не удалось запустить ИИ')
+    } finally {
+      setAction(null)
+    }
+  }
+
+  const close = () => dialogRef.current?.close()
+  const busy = action !== null
+  const finalCategory = card?.final_category ?? null
+  const finalColor = finalCategory ? CATEGORY_COLORS[finalCategory] : '#92999c'
+  const openMinutes =
+    card && !card.end && asOf
+      ? Math.max(0, (new Date(asOf).getTime() - new Date(card.start).getTime()) / 60000)
+      : null
+  const displayDuration = openMinutes ?? card?.duration_min ?? null
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="stop-dialog"
+      aria-labelledby="stop-dialog-title"
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === dialogRef.current) close()
+      }}
+    >
+      <div className="drawer">
+        <header className="drawer-head">
+          <div className="drawer-title">
+            <span className="eyebrow">Карточка остановки</span>
+            <h2 id="stop-dialog-title">
+              {card?.record_id ?? recordId}
+              {card && (
+                <span className="drawer-time mono">
+                  {fmtTime(card.start)}–{card.end ? fmtTime(card.end) : 'сейчас'}
+                </span>
+              )}
+            </h2>
+            {card && (
+              <p className="drawer-sub">
+                {card.machine_id} · {fmtDateTime(card.start)} ·{' '}
+                <strong>{fmtDuration(displayDuration)}</strong>
+              </p>
+            )}
+          </div>
+          <button type="button" className="icon-button" onClick={close} aria-label="Закрыть карточку">
+            <IconX size={19} />
+          </button>
+        </header>
+
+        <div className="drawer-body">
+          {loading && (
+            <div className="drawer-skeleton" aria-label="Загрузка карточки">
+              <span className="skeleton-line w40" />
+              <span className="skeleton-block" />
+              <span className="skeleton-line w80" />
+              <span className="skeleton-line w60" />
+              <span className="skeleton-block tall" />
+            </div>
+          )}
+
+          {loadError && (
+            <div className="drawer-error">
+              <IconAlert size={22} />
+              <strong>Карточка не открылась</strong>
+              <p>{loadError}</p>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setLoadError(null)
+                  setLoadNonce((value) => value + 1)
+                }}
+              >
+                Повторить
+              </button>
+            </div>
+          )}
+
+          {card && !loading && (
+            <>
+              <div className="drawer-status">
+                <span
+                  className="category-chip is-large"
+                  style={{
+                    color: finalColor,
+                    borderColor: `${finalColor}66`,
+                    background: `${finalColor}14`,
+                  }}
+                >
+                  {categoryLabel(finalCategory)}
+                </span>
+                <span className="drawer-status-copy">
+                  {card.end ? (
+                    <>
+                      учтено <strong>{fmtDuration(displayDuration)}</strong> в простое
+                    </>
+                  ) : (
+                    <>
+                      текущая остановка · <strong>{fmtDuration(displayDuration)}</strong>
+                    </>
+                  )}
+                </span>
+                {card.ai?.needs_clarification && (
+                  <span className="soft-badge is-warn">
+                    <IconAlert size={11} />
+                    нужно уточнение
+                  </span>
+                )}
+              </div>
+
+              <div className="evidence-grid">
+                <article className="evidence-card is-machine">
+                  <div className="evidence-head">
+                    <span className="evidence-icon">
+                      <IconMachine size={15} />
+                    </span>
+                    <span>Сообщение станка</span>
+                    {card.machine_message && (
+                      <span className="evidence-time mono">
+                        {fmtTime(card.machine_message.time)}
+                      </span>
+                    )}
+                  </div>
+                  {card.machine_message ? (
+                    <>
+                      <p>«{card.machine_message.text}»</p>
+                      <span className="record-id">{card.machine_message.record_id}</span>
+                    </>
+                  ) : (
+                    <p className="evidence-empty">Контроллер не передал сообщение</p>
+                  )}
+                </article>
+
+                <article className="evidence-card is-note">
+                  <div className="evidence-head">
+                    <span className="evidence-icon">
+                      <IconNote size={15} />
+                    </span>
+                    <span>Заметка мастера</span>
+                    {card.master_note?.overlap_min !== undefined && (
+                      <span className="evidence-time mono">
+                        {fmtNum(card.master_note.overlap_min)} мин
+                      </span>
+                    )}
+                  </div>
+                  {card.master_note ? (
+                    <>
+                      <p>«{card.master_note.text}»</p>
+                      <span className="record-id">
+                        {card.master_note.record_id} · {fmtTime(card.master_note.start)}–
+                        {fmtTime(card.master_note.end)}
+                      </span>
+                    </>
+                  ) : (
+                    <p className="evidence-empty">Заметки к этой остановке нет</p>
+                  )}
+                </article>
+              </div>
+
+              {card.extra_messages.length > 0 && (
+                <div className="extra-messages">
+                  <span className="extra-label">
+                    <IconMessage size={13} /> Ещё сообщения
+                  </span>
+                  {card.extra_messages.map((message) => (
+                    <span className="extra-message" key={message.record_id}>
+                      <span className="mono">{fmtTime(message.time)}</span>
+                      {message.text}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <section
+                className={`ai-card ${card.ai?.needs_clarification ? 'needs-attention' : ''}`}
+              >
+                <div className="ai-head">
+                  <span className="ai-kicker">
+                    <IconSparkles size={15} />
+                    Вывод ИИ
+                  </span>
+                  {card.ai && (
+                    <span className="ai-source">
+                      {card.ai.source === 'llm' ? 'LLM' : 'правила'}
+                    </span>
+                  )}
+                </div>
+
+                {card.ai ? (
+                  <>
+                    <div className="ai-verdict">
+                      <span
+                        className="ai-category"
+                        style={{ color: CATEGORY_COLORS[card.ai.category] }}
+                      >
+                        {categoryLabel(card.ai.category)}
+                      </span>
+                      <span className="ai-confidence">
+                        уверенность <strong>{fmtPct(card.ai.confidence * 100, 0)}</strong>
+                      </span>
+                    </div>
+                    <div className="confidence-track" aria-hidden="true">
+                      <span
+                        style={{
+                          width: `${Math.max(0, Math.min(100, card.ai.confidence * 100))}%`,
+                          background: CATEGORY_COLORS[card.ai.category],
+                        }}
+                      />
+                    </div>
+                    <p className="ai-explanation">{card.ai.explanation}</p>
+                    <div className="ai-evidence">
+                      <span>Опирается на</span>
+                      {card.ai.evidence_ids.map((id) => (
+                        <span className="evidence-id" key={id}>
+                          {id}
+                        </span>
+                      ))}
+                    </div>
+                    {card.ai.needs_clarification && card.ai.clarification_question && (
+                      <div className="clarification">
+                        <IconAlert size={16} />
+                        <div>
+                          <strong>ИИ просит уточнить</strong>
+                          <p>{card.ai.clarification_question}</p>
+                        </div>
+                      </div>
+                    )}
+                    <span className="ai-meta">
+                      {card.ai.source === 'llm' ? card.ai.model ?? 'модель' : 'fallback без LLM'} ·{' '}
+                      {fmtDateTime(card.ai.classified_at)}
+                    </span>
+                  </>
+                ) : (
+                  <div className="ai-pending">
+                    <span className="thinking-dots" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <strong>ИИ ещё анализирует остановку</strong>
+                    <p>
+                      Остановка могла только что закрыться. Результат появится здесь автоматически.
+                    </p>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={runClassification}
+                      disabled={busy}
+                    >
+                      <IconSparkles size={14} />
+                      {action === 'classify' ? 'Классифицируем…' : 'Запустить ИИ сейчас'}
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              <section className="decision-block">
+                <div className="decision-head">
+                  <h3>Решение мастера</h3>
+                  {card.master_decision && (
+                    <span className="soft-badge is-master">принято</span>
+                  )}
+                </div>
+
+                {card.master_decision && !editing && (
+                  <div className="decision-current">
+                    <span
+                      className="category-chip"
+                      style={{
+                        color: CATEGORY_COLORS[card.master_decision.category],
+                        borderColor: `${CATEGORY_COLORS[card.master_decision.category]}55`,
+                        background: `${CATEGORY_COLORS[card.master_decision.category]}14`,
+                      }}
+                    >
+                      {categoryLabel(card.master_decision.category)}
+                    </span>
+                    <span>
+                      {card.master_decision.author} ·{' '}
+                      {fmtDateTime(card.master_decision.decided_at)}
+                    </span>
+                    {card.master_decision.comment && (
+                      <p className="decision-comment">«{card.master_decision.comment}»</p>
+                    )}
+                    {card.ai && card.ai.category !== card.master_decision.category && (
+                      <span className="decision-ai-note">
+                        ИИ предлагал: {categoryLabel(card.ai.category)}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {lastResult && (
+                  <div className="decision-success">
+                    <IconCheck size={16} />
+                    <span>
+                      Решение сохранено. Минуты по причинам пересчитаны:{' '}
+                      <strong>
+                        {categoryLabel(lastResult.stop.master_decision?.category ?? null)} —{' '}
+                        {fmtNum(
+                          lastResult.stop.master_decision
+                            ? lastResult.shift.minutes_by_reason[
+                                lastResult.stop.master_decision.category
+                              ]
+                            : 0,
+                        )}{' '}
+                        мин
+                      </strong>{' '}
+                      из {fmtNum(lastResult.shift.downtime_min)} мин простоя.
+                    </span>
+                  </div>
+                )}
+
+                {!editing ? (
+                  card.master_decision ? (
+                    <>
+                      <div className="decision-actions is-single">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={startEditing}
+                          disabled={busy}
+                        >
+                          <IconPencil size={16} />
+                          Исправить причину
+                        </button>
+                      </div>
+                      <p className="decision-hint">
+                        Категория влияет только на минуты по причинам. Простой и OEE не меняются.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="decision-actions">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={confirmAi}
+                          disabled={busy || !card.ai}
+                        >
+                          <IconCheck size={17} />
+                          {action === 'confirm' ? 'Сохраняем…' : 'Подтвердить'}
+                          {card.ai && (
+                            <span className="button-hint">
+                              {categoryLabel(card.final_category ?? card.ai.category)}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={startEditing}
+                          disabled={busy}
+                        >
+                          <IconPencil size={16} />
+                          Исправить
+                        </button>
+                      </div>
+                      <p className="decision-hint">
+                        Категория влияет только на минуты по причинам. Простой и OEE не меняются.
+                      </p>
+                    </>
+                  )
+                ) : (
+                  <form className="correction-form" onSubmit={submitCorrection}>
+                    <span className="field-label">Верная причина</span>
+                    <div className="category-grid">
+                      {CATEGORIES.map((option) => (
+                        <button
+                          type="button"
+                          key={option}
+                          className={`category-option ${
+                            category === option ? 'is-selected' : ''
+                          }`}
+                          style={
+                            {
+                              '--option-color': CATEGORY_COLORS[option],
+                            } as CSSProperties
+                          }
+                          aria-pressed={category === option}
+                          onClick={() => setCategory(option)}
+                        >
+                          <span className="category-option-dot" />
+                          <span>{categoryLabel(option)}</span>
+                          <small>{CATEGORY_HINTS[option]}</small>
+                        </button>
+                      ))}
+                    </div>
+
+                    <label className="comment-field">
+                      <span className="field-label">
+                        Комментарий <small>необязательно</small>
+                      </span>
+                      <textarea
+                        value={comment}
+                        onChange={(event) => setComment(event.target.value)}
+                        maxLength={2000}
+                        rows={3}
+                        placeholder="Что произошло на самом деле"
+                      />
+                    </label>
+
+                    <div className="correction-actions">
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => setEditing(false)}
+                        disabled={busy}
+                      >
+                        Отмена
+                      </button>
+                      <button type="submit" className="primary-button" disabled={busy}>
+                        <IconCheck size={16} />
+                        {action === 'correct' ? 'Сохраняем…' : 'Сохранить причину'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {actionError && (
+                  <div className="action-error" role="alert">
+                    <IconAlert size={15} />
+                    {actionError}
+                  </div>
+                )}
+
+                {card.decision_history.length > 0 && (
+                  <details className="decision-history">
+                    <summary>
+                      <IconHistory size={14} />
+                      История решений
+                      <span className="history-count">{card.decision_history.length}</span>
+                    </summary>
+                    <div className="history-list">
+                      {card.decision_history.map((decision) => (
+                        <div
+                          className="history-row"
+                          key={`${decision.decided_at}-${decision.category}`}
+                        >
+                          <span
+                            className="category-chip"
+                            style={{
+                              color: CATEGORY_COLORS[decision.category],
+                              borderColor: `${CATEGORY_COLORS[decision.category]}55`,
+                              background: `${CATEGORY_COLORS[decision.category]}14`,
+                            }}
+                          >
+                            {categoryLabel(decision.category)}
+                          </span>
+                          <span className="history-meta">
+                            {decision.author} · {fmtDateTime(decision.decided_at)}
+                          </span>
+                          {decision.comment && (
+                            <p className="history-comment">{decision.comment}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </div>
+    </dialog>
+  )
+}

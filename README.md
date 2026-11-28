@@ -2,7 +2,7 @@
 
 Прототип OEE-системы для термопластавтоматов (кейс KDR&Arida, Raduga KDR). Бэкенд (FastAPI) считает OEE смены, собирает журнал остановок и с помощью ИИ определяет причину каждой остановки. Причину он выводит из сообщения контроллера станка и заметки мастера, мастер её подтверждает или исправляет.
 
-Фронтенд (React + Vite, порт 5173) делается отдельно по контракту [API.md](API.md).
+Фронтенд — React + Vite, порт 5173, папка [`frontend/`](frontend/README.md); контракт API — [API.md](API.md).
 
 ## Какую боль закрывает
 
@@ -67,6 +67,15 @@ cd backend && uvicorn app.main:app --reload --port 8000
 - проверка сервиса: <http://localhost:8000/api/health>
 
 На Ubuntu/Debian без модуля venv сначала выполните `sudo apt install python3-venv`.
+
+Фронтенд запускается вторым терминалом:
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
+Экран откроется на <http://localhost:5173>. Адрес API по умолчанию — `http://localhost:8000`,
+при необходимости задаётся через `VITE_API_URL` (см. [frontend/README.md](frontend/README.md)).
 
 Файлы кейса нужно распаковать в `data/` (см. [data/README.md](data/README.md)). В git папка не попадает.
 
