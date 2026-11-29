@@ -8,4 +8,8 @@ export default defineConfig({
     port: 5173,
     host: true,
   },
+  build: {
+    // three.js + drei живут в отдельном lazy-чанке сцены
+    chunkSizeWarningLimit: 1100,
+  },
 })

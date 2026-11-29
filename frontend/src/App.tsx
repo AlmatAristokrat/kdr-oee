@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import {
   API_BASE,
   fetchShifts,
@@ -12,36 +12,20 @@ import { ReasonsPanel } from './components/ReasonsPanel'
 import { Timeline } from './components/Timeline'
 import { StopsPanel } from './components/StopsPanel'
 import { StopDrawer } from './components/StopDrawer'
+import type { MachineState } from './components/MachineScene'
 import { IconAlert, IconCheck, IconInfo, IconRefresh, IconX } from './components/icons'
 import { useShiftFeed } from './hooks/useShiftFeed'
 import { categoryLabel } from './categories'
-import { fmtInt, fmtNum, fmtPct } from './format'
+import { fmtDuration, fmtInt, fmtNum, fmtPct, fmtTime, stateLabel } from './format'
 
 const initialShift = new URLSearchParams(window.location.search).get('shift')
-
-function DashboardSkeleton() {
-  return (
-    <div className="dashboard-skeleton" aria-label="Загрузка экрана смены">
-      <div className="skeleton-kpis">
-        {[0, 1, 2, 3].map((item) => (
-          <span className="skeleton-card" key={item} />
-        ))}
-      </div>
-      <div className="skeleton-main">
-        <span className="skeleton-card tall" />
-        <span className="skeleton-card tall" />
-      </div>
-      <div className="skeleton-bottom">
-        <span className="skeleton-card" />
-        <span className="skeleton-card" />
-      </div>
-    </div>
-  )
-}
+const MachineScene = lazy(() =>
+  import('./components/MachineScene').then((module) => ({ default: module.MachineScene })),
+)
 
 function EmptyShifts() {
   return (
-    <section className="empty-state panel">
+    <section className="state-card">
       <span className="eyebrow">Нет данных</span>
       <h2>Смены ещё не загружены</h2>
       <p>
@@ -141,8 +125,41 @@ function App() {
     [applyDecision],
   )
 
+  const selectedStop = data?.stops.find((stop) => stop.record_id === selectedStopId) ?? null
+  const completed = data?.summary.good !== null && data?.summary.good !== undefined
+  const sceneState: MachineState = selectedStopId
+    ? 'STOP'
+    : ((live?.current_state as MachineState | null) ?? (completed ? 'END' : 'IDLE'))
+  const sceneStateLabel = selectedStopId
+    ? 'Разбор остановки'
+    : sceneState === 'END'
+      ? 'Смена закрыта'
+      : sceneState === 'IDLE'
+        ? 'Ожидание событий'
+        : stateLabel(sceneState)
+  const sceneDuration = selectedStop
+    ? selectedStop.end
+      ? selectedStop.duration_min
+      : live?.as_of
+        ? (new Date(live.as_of).getTime() - new Date(selectedStop.start).getTime()) / 60000
+        : selectedStop.duration_min
+    : live?.current_state_since && live?.as_of
+      ? (new Date(live.as_of).getTime() - new Date(live.current_state_since).getTime()) / 60000
+      : null
+  const produced = live?.produced ?? data?.summary.produced ?? 0
+  const plan = data?.summary.target_good ?? 0
+  const good = data?.summary.good ?? produced
+  const planProgress = plan > 0 ? Math.min(100, (good / plan) * 100) : 0
+
+  const hasNotices = Boolean(
+    data &&
+      (!data.summary.data_complete ||
+        data.summary.cycles_match_quality === false ||
+        Boolean(error)),
+  )
+
   return (
-    <div className="app-shell">
+    <div className="cockpit-shell">
       <div className="ambient" aria-hidden="true">
         <span className="ambient-glow glow-one" />
         <span className="ambient-glow glow-two" />
@@ -150,85 +167,111 @@ function App() {
         <span className="ambient-noise" />
       </div>
 
-      <TopBar
-        shifts={shifts}
-        shiftId={shiftId}
-        onShiftChange={handleShiftChange}
-        summary={data?.summary ?? null}
-        live={live}
-        feedStatus={feedStatus}
-        refreshing={refreshing}
-        onRefresh={refresh}
-      />
+      <div className={`cockpit ${hasNotices ? 'has-notices' : ''}`}>
+        <header className="hud-top">
+          <TopBar
+            shifts={shifts}
+            shiftId={shiftId}
+            onShiftChange={handleShiftChange}
+            summary={data?.summary ?? null}
+            live={live}
+            feedStatus={feedStatus}
+            refreshing={refreshing}
+            onRefresh={refresh}
+          />
+        </header>
 
-      <main className="dashboard">
         {shiftsError ? (
-          <section className="error-state panel">
-            <span className="error-icon">
-              <IconAlert size={24} />
-            </span>
-            <h2>Бэкенд не отвечает</h2>
-            <p>{shiftsError}</p>
-            <p className="error-hint">
-              Экран обращается к <span className="mono">{API_BASE}</span>. Запустите FastAPI:
-              <code> uvicorn app.main:app --port 8000</code>
-            </p>
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => setShiftsNonce((value) => value + 1)}
-            >
-              <IconRefresh size={16} />
-              Повторить
-            </button>
-          </section>
+          <main className="state-stage">
+            <section className="state-card">
+              <span className="error-icon">
+                <IconAlert size={24} />
+              </span>
+              <h2>Бэкенд не отвечает</h2>
+              <p>{shiftsError}</p>
+              <p className="error-hint">
+                Экран обращается к <span className="mono">{API_BASE}</span>. Запустите FastAPI:
+                <code> uvicorn app.main:app --port 8000</code>
+              </p>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => setShiftsNonce((value) => value + 1)}
+              >
+                <IconRefresh size={16} />
+                Повторить
+              </button>
+            </section>
+          </main>
         ) : shiftsLoading && !data ? (
-          <DashboardSkeleton />
+          <main className="state-stage">
+            <div className="boot-loader">
+              <span className="boot-ring" />
+              <span>Подключение к смене…</span>
+            </div>
+          </main>
         ) : shifts.length === 0 ? (
-          <EmptyShifts />
+          <main className="state-stage">
+            <EmptyShifts />
+          </main>
         ) : loading && !data ? (
-          <DashboardSkeleton />
+          <main className="state-stage">
+            <div className="boot-loader">
+              <span className="boot-ring" />
+              <span>Читаем журнал смены…</span>
+            </div>
+          </main>
         ) : error && !data ? (
-          <section className="error-state panel">
-            <span className="error-icon">
-              <IconAlert size={24} />
-            </span>
-            <h2>Не удалось загрузить смену</h2>
-            <p>{error}</p>
-            <button type="button" className="primary-button" onClick={refresh}>
-              <IconRefresh size={16} />
-              Повторить
-            </button>
-          </section>
+          <main className="state-stage">
+            <section className="state-card">
+              <span className="error-icon">
+                <IconAlert size={24} />
+              </span>
+              <h2>Не удалось загрузить смену</h2>
+              <p>{error}</p>
+              <button type="button" className="primary-button" onClick={refresh}>
+                <IconRefresh size={16} />
+                Повторить
+              </button>
+            </section>
+          </main>
         ) : data ? (
           <>
-            {(!data.summary.data_complete || data.summary.cycles_match_quality === false || error) && (
-              <div className="notices">
+            <Timeline
+              timeline={data.timeline}
+              stops={data.stops}
+              summary={data.summary}
+              live={live}
+              selectedStopId={selectedStopId}
+              onSelectStop={setSelectedStopId}
+            />
+
+            {hasNotices && (
+              <div className="hud-notices">
                 {!data.summary.data_complete && (
                   <div className="notice is-warning">
-                    <IconAlert size={15} />
+                    <IconAlert size={14} />
                     <span>
                       Неполные данные: покрытие{' '}
                       <strong>{fmtPct(data.summary.coverage_pct)}</strong>, нет связи{' '}
                       <strong>{fmtNum(data.summary.no_signal_min)} мин</strong>. Доступность и
-                      производительность считаются по наблюдаемой части смены.
+                      производительность — по наблюдаемой части.
                     </span>
                   </div>
                 )}
                 {data.summary.cycles_match_quality === false && (
                   <div className="notice">
-                    <IconInfo size={15} />
+                    <IconInfo size={14} />
                     <span>
-                      Сумма циклов ({fmtInt(data.summary.cycles_produced ?? 0)} шт) не совпадает
-                      со сводкой ОТК ({fmtInt(data.summary.produced)} шт). Это признак ошибки в
-                      данных — проверьте журнал циклов.
+                      Циклы ({fmtInt(data.summary.cycles_produced ?? 0)}) не совпадают со сводкой
+                      ОТК ({fmtInt(data.summary.produced)}). Проверьте журнал циклов.
                     </span>
                   </div>
                 )}
                 {error && (
                   <div className="notice">
-                    <IconAlert size={15} />
-                    <span>Не удалось обновить данные: {error}. Показаны последние загруженные.</span>
+                    <IconAlert size={14} />
+                    <span>Не удалось обновить: {error}. Показаны последние данные.</span>
                     <button type="button" className="notice-action" onClick={refresh}>
                       Обновить
                     </button>
@@ -237,47 +280,125 @@ function App() {
               </div>
             )}
 
+            <main className="hud-main">
+              <aside className="hud-left">
+                <OeePanel summary={data.summary} live={live} />
+                <section className="panel shift-meta-panel">
+                  <div className="panel-head">
+                    <div>
+                      <span className="eyebrow">Контекст</span>
+                      <h2>Смена {data.summary.shift_id}</h2>
+                    </div>
+                    <span className="panel-badge">{data.summary.machine_id}</span>
+                  </div>
+                  <div className="shift-meta-list">
+                    <div>
+                      <span>Изделие</span>
+                      <strong>{data.summary.product}</strong>
+                    </div>
+                    <div>
+                      <span>План</span>
+                      <strong>{fmtInt(Math.round(data.summary.observed_planned_min))} мин</strong>
+                    </div>
+                    <div>
+                      <span>Перерыв</span>
+                      <strong>{fmtInt(Math.round(data.summary.break_min))} мин</strong>
+                    </div>
+                    <div>
+                      <span>Связь</span>
+                      <strong>{fmtPct(data.summary.coverage_pct)}</strong>
+                    </div>
+                  </div>
+                  <div className="shift-meta-foot">
+                    <span className={`data-flag ${data.summary.data_complete ? 'is-ok' : 'is-warn'}`}>
+                      {data.summary.data_complete ? 'данные полные' : 'неполные данные'}
+                    </span>
+                    <span className="mono">
+                      {fmtTime(data.summary.start)}–{fmtTime(data.summary.end)}
+                    </span>
+                  </div>
+                </section>
+              </aside>
+
+              <section className="scene-viewport" aria-label="3D-модель термопластавтомата">
+                <Suspense
+                  fallback={
+                    <div className="scene-loader">
+                      <span className="boot-ring" />
+                      <span>Инициализация 3D-модели…</span>
+                    </div>
+                  }
+                >
+                  <MachineScene state={sceneState} />
+                </Suspense>
+                <div className="scene-overlay" aria-hidden="true">
+                  <div className="scene-topline">
+                    <span className="scene-kicker">Machine view</span>
+                    <span className="scene-machine">
+                      {data.summary.machine_id} · {data.summary.product}
+                    </span>
+                  </div>
+
+                  <div className={`scene-state state-${sceneState.toLowerCase()}`}>
+                    <span className="scene-state-dot" />
+                    <span>{sceneStateLabel}</span>
+                    {sceneDuration !== null && <small>{fmtDuration(sceneDuration)}</small>}
+                  </div>
+
+                  <div className="scene-callout callout-cycle">
+                    <span>Цикл</span>
+                    <strong>{fmtNum(data.summary.inputs.ideal_cycle_s?.value ?? null, 0)} с</strong>
+                  </div>
+                  <div className="scene-callout callout-cavities">
+                    <span>Гнёзда</span>
+                    <strong>{fmtInt(data.summary.inputs.active_cavities?.value ?? null)}</strong>
+                  </div>
+                  <div className="scene-callout callout-produced">
+                    <span>Выпуск</span>
+                    <strong>{fmtInt(produced)}</strong>
+                  </div>
+
+                  <div className="scene-progress">
+                    <div className="scene-progress-head">
+                      <span>План смены</span>
+                      <strong>
+                        {fmtInt(good)} / {fmtInt(plan)}
+                      </strong>
+                    </div>
+                    <div className="scene-progress-bar">
+                      <span style={{ width: `${planProgress}%` }} />
+                    </div>
+                    <span className="scene-progress-foot">{fmtPct(planProgress)} плана</span>
+                  </div>
+
+                  <div className="scene-watermark">
+                    <span>TPA</span>
+                    <strong>{data.summary.shift_id}</strong>
+                  </div>
+                </div>
+              </section>
+
+              <aside className="hud-right">
+                <StopsPanel
+                  stops={data.stops}
+                  live={live}
+                  started={data.timeline.intervals.length > 0}
+                  selectedStopId={selectedStopId}
+                  onSelect={setSelectedStopId}
+                />
+                <ReasonsPanel
+                  summary={data.summary}
+                  live={live}
+                  stops={data.stops}
+                  reasonVersion={reasonVersion}
+                />
+              </aside>
+            </main>
+
             <KpiStrip summary={data.summary} live={live} />
-
-            <div className="main-grid">
-              <OeePanel summary={data.summary} live={live} />
-              <ReasonsPanel
-                summary={data.summary}
-                live={live}
-                reasonVersion={reasonVersion}
-              />
-            </div>
-
-            <div className="bottom-grid">
-              <Timeline
-                timeline={data.timeline}
-                stops={data.stops}
-                summary={data.summary}
-                live={live}
-                selectedStopId={selectedStopId}
-                onSelectStop={setSelectedStopId}
-              />
-              <StopsPanel
-                stops={data.stops}
-                live={live}
-                started={data.timeline.intervals.length > 0}
-                selectedStopId={selectedStopId}
-                onSelect={setSelectedStopId}
-              />
-            </div>
-
-            <footer className="app-footer">
-              <span>
-                OEE = доступность × производительность × качество
-              </span>
-              <span className="footer-dot" />
-              <span>{data.summary.machine_id} · смена {data.summary.shift_id}</span>
-              <span className="footer-dot" />
-              <span className="mono">{API_BASE}</span>
-            </footer>
           </>
         ) : null}
-      </main>
+      </div>
 
       {selectedStopId && (
         <StopDrawer

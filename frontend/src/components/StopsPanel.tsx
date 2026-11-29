@@ -36,6 +36,8 @@ export function StopsPanel({ stops, live, started, selectedStopId, onSelect }: P
             <IconSparkles size={14} />
             {pending} {pendingVerb} проверки мастером
           </>
+        ) : stops.length === 0 ? (
+          'Остановок пока нет'
         ) : (
           'Все причины подтверждены'
         )}

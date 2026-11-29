@@ -1,15 +1,16 @@
-import { CATEGORIES, type LiveMetrics, type ShiftSummary } from '../api'
+import { CATEGORIES, type LiveMetrics, type ShiftSummary, type StopListItem } from '../api'
 import { CATEGORY_COLORS, categoryLabel } from '../categories'
 import { fmtNum, fmtPct, plural } from '../format'
-import { IconInfo } from './icons'
+import { IconInfo, IconSparkles } from './icons'
 
 type Props = {
   summary: ShiftSummary
   live: LiveMetrics | null
+  stops: StopListItem[]
   reasonVersion: number
 }
 
-export function ReasonsPanel({ summary, live, reasonVersion }: Props) {
+export function ReasonsPanel({ summary, live, stops, reasonVersion }: Props) {
   const total = live?.downtime_min ?? summary.downtime_min
   const unclassified = summary.unclassified_min
   const openMinutes = live ? Math.max(0, live.downtime_min - summary.downtime_min) : 0
@@ -46,6 +47,9 @@ export function ReasonsPanel({ summary, live, reasonVersion }: Props) {
       : []),
   ]
   const visible = segments.filter((segment) => segment.minutes > 0)
+  const classifiedCount = stops.filter((stop) => stop.ai_category !== null).length
+  const decidedCount = stops.filter((stop) => stop.decided_by_master).length
+  const pendingCount = stops.length - decidedCount
 
   return (
     <section className="panel reasons-panel">
@@ -122,6 +126,29 @@ export function ReasonsPanel({ summary, live, reasonVersion }: Props) {
           )
         })}
       </div>
+
+      {stops.length > 0 && (
+        <div className="reasons-ai">
+          <span className="reasons-ai-icon">
+            <IconSparkles size={14} />
+          </span>
+          <span className="reasons-ai-copy">
+            <strong>
+              ИИ разметил {classifiedCount} из {stops.length}
+            </strong>
+            <span>
+              {pendingCount > 0
+                ? `${decidedCount} подтверждено · ${pendingCount} ${
+                    pendingCount === 1 ? 'ждёт' : 'ждут'
+                  } мастера`
+                : 'все причины подтверждены'}
+            </span>
+          </span>
+          <span className="reasons-ai-track" aria-hidden="true">
+            <span style={{ width: `${(decidedCount / stops.length) * 100}%` }} />
+          </span>
+        </div>
+      )}
 
       <div className="panel-note">
         <IconInfo size={14} />

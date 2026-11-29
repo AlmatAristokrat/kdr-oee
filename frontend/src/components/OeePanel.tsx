@@ -40,9 +40,9 @@ function Gauge({ value, plannedMin }: { value: number | null; plannedMin: number
       <svg className="gauge" viewBox="0 0 220 220" role="img" aria-label={`OEE ${fmtPct(value)}`}>
         <defs>
           <linearGradient id={gradientId} x1="20" y1="190" x2="200" y2="30" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#a43b05" />
-            <stop offset="46%" stopColor="#db6108" />
-            <stop offset="100%" stopColor="#f2a42a" />
+            <stop offset="0%" stopColor="#1f5a3d" />
+            <stop offset="46%" stopColor="#4fae6d" />
+            <stop offset="100%" stopColor="#8ee75a" />
           </linearGradient>
           <filter id={glowId} x="-40%" y="-40%" width="180%" height="180%">
             <feGaussianBlur stdDeviation="5" result="blur" />
@@ -213,7 +213,7 @@ export function OeePanel({ summary, live }: PanelProps) {
         ? `${fmtNum(runMin)} / ${fmtNum(runMin + downtimeMin)} мин`
         : `${fmtNum(summary.run_min)} / ${fmtNum(summary.observed_planned_min)} мин`,
       hint: liveActive ? 'время работы / наблюдаемое' : 'время работы / плановое',
-      color: '#7fa6b8',
+      color: '#78c7b0',
     },
     {
       key: 'performance',
@@ -223,7 +223,7 @@ export function OeePanel({ summary, live }: PanelProps) {
         summary.inputs.run_time_s?.value ?? null,
       )} с`,
       hint: 'идеальное время / время работы',
-      color: '#f2a42a',
+      color: '#f2b24a',
     },
     {
       key: 'quality',
@@ -231,7 +231,7 @@ export function OeePanel({ summary, live }: PanelProps) {
       value: summary.quality_pct,
       formula: `${fmtInt(summary.good)} / ${fmtInt(summary.produced)} шт`,
       hint: 'годные / выпуск',
-      color: '#7fa47f',
+      color: '#8ee75a',
     },
   ]
 
@@ -239,7 +239,7 @@ export function OeePanel({ summary, live }: PanelProps) {
     <section className="panel oee-panel">
       <div className="panel-head">
         <div>
-          <span className="eyebrow">Эффективность оборудования</span>
+          <span className="eyebrow">Эффективность</span>
           <h2>OEE смены</h2>
         </div>
         <button
@@ -253,22 +253,14 @@ export function OeePanel({ summary, live }: PanelProps) {
               : 'Показать формулы и исходные величины'
           }
         >
-          Как посчитано
-          <IconArrowRight size={15} />
+          Расчёт
+          <IconArrowRight size={14} />
         </button>
       </div>
 
       <div className="oee-content">
         <div className="oee-gauge-column">
           <Gauge value={summary.oee_pct} plannedMin={summary.observed_planned_min} />
-          <div className="machine-spec">
-            <span className="machine-spec-icon" aria-hidden="true" />
-            <span>
-              <strong>{summary.machine_id}</strong>
-              цикл {fmtNum(summary.inputs.ideal_cycle_s?.value ?? null, 0)} с ·{' '}
-              {fmtInt(summary.inputs.active_cavities?.value ?? null)} гнезда
-            </span>
-          </div>
         </div>
 
         <div className="oee-components">
