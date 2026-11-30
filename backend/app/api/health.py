@@ -2,8 +2,7 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from app import __version__
-from app.ai.classifier import llm_available, model_name
-from app.ai.embeddings import embeddings_available
+from app.ai import embeddings_available, llm_available, model_name
 from app.config import get_settings
 from app.db import engine
 

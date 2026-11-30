@@ -2,13 +2,14 @@
 
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, BackgroundTasks, Query, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import models
-from app.db import SessionLocal, get_session
+from app.db import SessionLocal
+from app.dependencies import SessionDep
 from app.events import EventIn, apply_event, event_lock, latest_time, live_metrics, manager
 from app.queries import NotFoundError, get_shift
 from app.schemas import ErrorResponse, EventResponse, LiveMetrics, ResetResponse
@@ -45,9 +46,7 @@ def _apply(session: Session, event: EventIn) -> tuple[bool, LiveMetrics]:
     response_model=EventResponse,
     responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
-async def post_event(
-    event: EventIn, background: BackgroundTasks, session: Session = Depends(get_session)
-) -> EventResponse:
+async def post_event(event: EventIn, background: BackgroundTasks, session: SessionDep) -> EventResponse:
     async with event_lock:
         changed, live = await run_in_threadpool(_apply, session, event)
     if changed:
@@ -74,9 +73,7 @@ async def post_event(
     response_model=ResetResponse,
     responses={404: {"model": ErrorResponse}},
 )
-def reset_shift(
-    shift_id: str, machine_id: str | None = Query(default=None), session: Session = Depends(get_session)
-) -> ResetResponse:
+def reset_shift(session: SessionDep, shift_id: str, machine_id: str | None = Query(default=None)) -> ResetResponse:
     shift = get_shift(session, shift_id, machine_id)
     deleted: dict[str, int] = {}
     stop_ids = list(

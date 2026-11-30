@@ -1,12 +1,11 @@
 """Остановки: карточка, перезапуск ИИ, решение мастера."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy.orm import Session
 
 from app import models
 from app.api.shifts import shift_reasons
-from app.db import get_session
+from app.dependencies import SessionDep
 from app.queries import get_stop
 from app.schemas import DecisionRequest, DecisionResponse, ErrorResponse, StopCard
 from app.stop_service import build_card, classify_contexts, save_decision, stop_context
@@ -21,7 +20,7 @@ router = APIRouter(tags=["остановки"])
     response_model=StopCard,
     responses={404: {"model": ErrorResponse}},
 )
-def get_stop_card(record_id: str, session: Session = Depends(get_session)) -> StopCard:
+def get_stop_card(session: SessionDep, record_id: str) -> StopCard:
     return build_card(session, get_stop(session, record_id))
 
 
@@ -34,9 +33,9 @@ def get_stop_card(record_id: str, session: Session = Depends(get_session)) -> St
     responses={404: {"model": ErrorResponse}},
 )
 async def classify(
+    session: SessionDep,
     record_id: str,
     force: bool = Query(default=False, description="Вызвать модель заново, даже если результат уже есть"),
-    session: Session = Depends(get_session),
 ) -> StopCard:
     stop = get_stop(session, record_id)
     await run_in_threadpool(classify_contexts, session, [stop_context(session, stop)], force)
@@ -52,7 +51,7 @@ async def classify(
     response_model=DecisionResponse,
     responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
-def decide(record_id: str, body: DecisionRequest, session: Session = Depends(get_session)) -> DecisionResponse:
+def decide(session: SessionDep, record_id: str, body: DecisionRequest) -> DecisionResponse:
     stop = get_stop(session, record_id)
     save_decision(session, stop, body)
     shift = session.get(models.Shift, (stop.machine_id, stop.shift_id))

@@ -2,13 +2,12 @@
 
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 
-from app.db import get_session
+from app.dependencies import SessionDep
 from app.importer import ImportResult, discover_sources, import_files, import_path
 from app.schemas import ErrorResponse, ImportPathRequest, ImportResponse, ImportSourceOut
 from app.stop_service import ClassificationStats, classify_shift_keys
@@ -68,8 +67,8 @@ def list_sources() -> list[ImportSourceOut]:
 )
 async def import_data(
     request: Request,
+    session: SessionDep,
     classify: bool = Query(default=True, description="Сразу классифицировать остановки загруженных смен"),
-    session: Session = Depends(get_session),
 ) -> ImportResponse:
     content_type = request.headers.get("content-type", "")
 

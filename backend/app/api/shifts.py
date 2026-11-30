@@ -1,11 +1,11 @@
 """Смены: список, экран смены (summary), таймлайн, журнал остановок."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models
-from app.db import get_session
+from app.dependencies import MachineFilter, SessionDep
 from app.oee import OeeResult, compute_oee, explain, minutes_by_reason, span_seconds
 from app.queries import (
     classifications_for,
@@ -33,7 +33,6 @@ from app.stop_service import shift_contexts
 router = APIRouter(tags=["смены"])
 
 _ERRORS = {404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}}
-MachineFilter = Query(default=None, description="Нужен, только если shift_id есть у нескольких станков")
 
 
 def _minutes(seconds: float) -> float:
@@ -120,8 +119,8 @@ def shift_reasons(session: Session, shift: models.Shift) -> ShiftReasons:
 
 @router.get("/shifts", operation_id="listShifts", summary="Список смен", response_model=list[ShiftListItem])
 def list_shifts(
+    session: SessionDep,
     machine_id: str | None = Query(default=None, description="Фильтр по станку"),
-    session: Session = Depends(get_session),
 ) -> list[ShiftListItem]:
     stmt = select(models.Shift).order_by(models.Shift.start, models.Shift.machine_id)
     if machine_id:
@@ -152,9 +151,7 @@ def list_shifts(
     response_model=ShiftSummary,
     responses=_ERRORS,
 )
-def get_summary(
-    shift_id: str, machine_id: str | None = MachineFilter, session: Session = Depends(get_session)
-) -> ShiftSummary:
+def get_summary(session: SessionDep, shift_id: str, machine_id: MachineFilter = None) -> ShiftSummary:
     return build_summary(session, get_shift(session, shift_id, machine_id))
 
 
@@ -165,9 +162,7 @@ def get_summary(
     response_model=Timeline,
     responses=_ERRORS,
 )
-def get_timeline(
-    shift_id: str, machine_id: str | None = MachineFilter, session: Session = Depends(get_session)
-) -> Timeline:
+def get_timeline(session: SessionDep, shift_id: str, machine_id: MachineFilter = None) -> Timeline:
     shift = get_shift(session, shift_id, machine_id)
     intervals = [
         {
@@ -204,9 +199,7 @@ def get_timeline(
     response_model=list[StopListItem],
     responses=_ERRORS,
 )
-def get_stops(
-    shift_id: str, machine_id: str | None = MachineFilter, session: Session = Depends(get_session)
-) -> list[StopListItem]:
+def get_stops(session: SessionDep, shift_id: str, machine_id: MachineFilter = None) -> list[StopListItem]:
     shift = get_shift(session, shift_id, machine_id)
     states = load_states(session, shift)
     contexts = shift_contexts(session, shift, states)

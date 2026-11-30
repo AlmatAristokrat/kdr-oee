@@ -3,14 +3,13 @@
 from datetime import timedelta
 from statistics import mean
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app import models
 from app.api.shifts import build_summary
 from app.config import get_settings
-from app.db import get_session
+from app.dependencies import SessionDep
 from app.oee import CATEGORIES, compute_oee
 from app.queries import get_shift, shift_input
 from app.schemas import (
@@ -37,7 +36,7 @@ def _avg(values: list[float | None]) -> float | None:
     summary="Сравнение OEE по станкам и сменам",
     response_model=list[MachineAnalytics],
 )
-def machines(session: Session = Depends(get_session)) -> list[MachineAnalytics]:
+def machines(session: SessionDep) -> list[MachineAnalytics]:
     shifts = session.scalars(select(models.Shift).order_by(models.Shift.machine_id, models.Shift.start)).all()
     by_machine: dict[str, list] = {}
     for shift in shifts:
@@ -97,10 +96,10 @@ def machines(session: Session = Depends(get_session)) -> list[MachineAnalytics]:
     responses={404: {"model": ErrorResponse}},
 )
 def slow_cycles(
+    session: SessionDep,
     shift_id: str,
     ratio: float | None = Query(default=None, gt=1, description="Порог; по умолчанию SLOW_CYCLE_RATIO из .env"),
     machine_id: str | None = Query(default=None),
-    session: Session = Depends(get_session),
 ) -> SlowCyclesResponse:
     shift = get_shift(session, shift_id, machine_id)
     ratio = ratio or get_settings().slow_cycle_ratio
