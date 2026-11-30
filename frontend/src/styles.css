@@ -7,7 +7,8 @@
   --text: #1b201c;
   --text-soft: #48524a;
   --muted: #6d766e;
-  --muted-2: #8c948d;
+  /* 4,89:1 на --surface, 4,59:1 на --surface-2 — вторичный текст читается с проектора */
+  --muted-2: #6b736c;
   --accent: #1c6b47;
   --accent-soft: #e9f3ed;
   --run: #1c7a4c;
@@ -18,6 +19,13 @@
   --warn-bg: #fbf3e0;
   --steel: #2c6b77;
   --steel-bg: #e8f1f3;
+  /* Цвета сегментов таймлайна: один источник и для полосы, и для легенды. */
+  --seg-run: #5aa77a;
+  --seg-break-a: #d9c48f;
+  --seg-break-b: #efe3c4;
+  --seg-no-signal-a: #c7ccc6;
+  --seg-no-signal-b: #e4e7e1;
+  --marker-note: #a8cbb6;
   --radius: 10px;
   --font-body: 'Manrope Variable', 'Manrope', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
@@ -54,6 +62,30 @@ textarea {
 
 button {
   cursor: pointer;
+}
+
+/* ── Focus ────────────────────────────────────────────────────────────────────
+   Кольцо фокуса — то же, что у .timeline-seg.is-stop:focus-visible.
+   outline: none остаётся только для мыши/тача (:focus без :focus-visible).
+   Поля ввода сохраняют своё accent-кольцо из :focus. */
+
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+button:focus:not(:focus-visible),
+select:focus:not(:focus-visible),
+input:focus:not(:focus-visible),
+textarea:focus:not(:focus-visible),
+summary:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[role='button']:focus:not(:focus-visible) {
+  outline: none;
 }
 
 ::selection {
@@ -143,7 +175,7 @@ button {
 
 .brand-sub {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -183,7 +215,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
 }
@@ -226,7 +258,6 @@ button {
   padding: 0 30px 0 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  outline: none;
   background: var(--surface);
   color: var(--text-soft);
   font-size: 12.5px;
@@ -238,11 +269,71 @@ button {
   border-color: var(--line-strong);
 }
 
+.shift-picker select:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .shift-picker svg {
   position: absolute;
   right: 9px;
   color: var(--muted);
   pointer-events: none;
+}
+
+/* ── Кнопка «Прогон смены» ───────────────────────────────────────────────────
+   Idle — обычная ghost-кнопка, running — пилюля в стиле .live-live. */
+
+.topbar-sim {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.topbar-sim:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.topbar-sim:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.topbar-sim.is-running {
+  border-color: #b9dcc7;
+  background: var(--run-bg);
+  color: var(--run);
+}
+
+.topbar-sim.is-running .live-dot {
+  animation: livePulse 2.4s infinite;
+}
+
+.sim-play {
+  width: 0;
+  height: 0;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+  border-left: 7px solid currentColor;
+  flex: none;
+}
+
+/* Ошибка прогона — тот же .action-error, что в диалоге импорта, но компактный. */
+.topbar-actions .action-error {
+  max-width: 320px;
+  padding: 4px 8px;
+  gap: 5px;
 }
 
 .live-pill {
@@ -255,7 +346,7 @@ button {
   border-radius: 999px;
   background: var(--surface);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -338,12 +429,12 @@ button {
 .state-since {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .data-time {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -405,7 +496,7 @@ button {
 
 .kpi-label {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -426,14 +517,14 @@ button {
 .kpi-value small {
   color: var(--muted);
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .kpi-foot {
   overflow: hidden;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -526,7 +617,7 @@ button {
   background: var(--surface-2);
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -537,6 +628,17 @@ button {
 .timeline-window-label strong {
   color: var(--text);
   font-weight: 500;
+}
+
+/* «Крупнейшая остановка:» — подпись обычным шрифтом, цифры остаются моно. */
+.timeline-window-caption {
+  color: var(--text-soft);
+  font-family: var(--font-body);
+  font-weight: 600;
+}
+
+.timeline-window-sep {
+  color: var(--muted);
 }
 
 .timeline-window-dot {
@@ -552,7 +654,7 @@ button {
   gap: 16px;
   margin-left: auto;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .timeline-ribbon-stats span {
@@ -589,7 +691,7 @@ button {
 
 .timeline-axes {
   position: relative;
-  height: 18px;
+  height: 20px;
 }
 
 .timeline-tick {
@@ -598,7 +700,7 @@ button {
   transform: translateX(-50%);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -637,16 +739,31 @@ button {
   border: 0;
 }
 
-.timeline-seg.state-run {
-  background: #5aa77a;
+.timeline-seg.state-run,
+.timeline-legend-swatch.is-run {
+  background: var(--seg-run);
 }
 
-.timeline-seg.state-break {
-  background: repeating-linear-gradient(135deg, #d9c48f 0 5px, #efe3c4 5px 10px);
+.timeline-seg.state-break,
+.timeline-legend-swatch.is-break {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--seg-break-a) 0 5px,
+    var(--seg-break-b) 5px 10px
+  );
 }
 
-.timeline-seg.state-no_signal {
-  background: repeating-linear-gradient(135deg, #c7ccc6 0 4px, #e4e7e1 4px 8px);
+.timeline-seg.state-no_signal,
+.timeline-legend-swatch.is-no-signal {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--seg-no-signal-a) 0 4px,
+    var(--seg-no-signal-b) 4px 8px
+  );
+}
+
+.timeline-legend-swatch.is-stop {
+  background: var(--stop);
 }
 
 .timeline-seg.is-stop {
@@ -687,7 +804,7 @@ button {
   display: grid;
   place-items: center;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .timeline-window {
@@ -739,8 +856,12 @@ button {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--steel);
   transform: translateX(-50%);
+}
+
+.marker-message,
+.timeline-legend-swatch.is-message {
+  background: var(--steel);
 }
 
 .marker-note {
@@ -750,7 +871,55 @@ button {
   height: 3px;
   min-width: 3px;
   border-radius: 2px;
-  background: #a8cbb6;
+}
+
+.marker-note,
+.timeline-legend-swatch.is-note {
+  background: var(--marker-note);
+}
+
+/* Легенда таймлайна: расшифровка цветов без наведения мышью (проектор, 3 м). */
+
+.timeline-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  padding: 9px 0 0;
+  border-top: 1px dashed var(--line);
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.timeline-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.timeline-legend-swatch {
+  flex: none;
+  width: 18px;
+  height: 11px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.timeline-legend-swatch.is-message {
+  width: 9px;
+  height: 9px;
+  margin: 0 4.5px;
+  border-radius: 50%;
+  border-color: transparent;
+}
+
+.timeline-legend-swatch.is-note {
+  height: 4px;
+  border-radius: 2px;
+  border-color: transparent;
 }
 
 /* ── Dashboard layout ────────────────────────────────────────────────────── */
@@ -797,7 +966,7 @@ button {
   display: block;
   margin-bottom: 3px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -815,7 +984,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -900,7 +1069,7 @@ button {
 
 .gauge-label {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -928,17 +1097,21 @@ button {
 .gauge-formula {
   color: var(--muted-2);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .gauge-bottom {
   position: absolute;
+  right: 0;
   bottom: -4px;
+  left: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -984,7 +1157,7 @@ button {
   display: block;
   margin-bottom: 2px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1039,7 +1212,7 @@ button {
   justify-content: space-between;
   gap: 8px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .slow-cycles {
@@ -1087,7 +1260,7 @@ button {
   gap: 6px;
   flex-wrap: wrap;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .slow-cycles-dot {
@@ -1100,7 +1273,7 @@ button {
 .slow-cycles p {
   margin: 0 0 8px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -1118,7 +1291,7 @@ button {
   gap: 8px;
   flex-wrap: wrap;
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .slow-cycles li .mono {
@@ -1132,7 +1305,7 @@ button {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -1170,7 +1343,7 @@ button {
 .reasons-total-unit {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .reasons-total-label {
@@ -1182,7 +1355,7 @@ button {
 
 .reasons-total-label small {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .reason-stack {
@@ -1268,13 +1441,13 @@ button {
 .reason-minutes small {
   margin-left: 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .reason-share {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   text-align: right;
 }
 
@@ -1309,13 +1482,13 @@ button {
 
 .reasons-ai-copy strong {
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .reasons-ai-copy span {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .reasons-ai-track {
@@ -1342,7 +1515,7 @@ button {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -1376,7 +1549,7 @@ button {
   display: block;
   margin-bottom: 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1385,7 +1558,7 @@ button {
   overflow: hidden;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1400,14 +1573,14 @@ button {
   padding-top: 10px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .data-flag {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1503,7 +1676,7 @@ button {
 
 .stop-arrow {
   color: var(--muted-2);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .stop-tags {
@@ -1520,7 +1693,7 @@ button {
   padding: 2px 6px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1538,7 +1711,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1580,7 +1753,7 @@ button {
 
 .stop-side-note {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -1629,7 +1802,7 @@ button {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -1771,7 +1944,7 @@ button {
   padding: 0 5px;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.18);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -1910,7 +2083,7 @@ button {
   gap: 6px;
   margin-bottom: 6px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1935,7 +2108,7 @@ button {
 .evidence-time {
   margin-left: auto;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -1958,7 +2131,7 @@ button {
   margin-top: 6px;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .extra-messages {
@@ -1975,7 +2148,7 @@ button {
   align-items: center;
   gap: 5px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -2023,7 +2196,7 @@ button {
 .ai-rerun {
   height: 26px;
   padding: 0 8px;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .ai-kicker {
@@ -2031,7 +2204,7 @@ button {
   align-items: center;
   gap: 5px;
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2042,7 +2215,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2063,7 +2236,7 @@ button {
 
 .ai-confidence {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -2102,7 +2275,7 @@ button {
   gap: 5px;
   flex-wrap: wrap;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .evidence-id {
@@ -2111,7 +2284,7 @@ button {
   border-radius: 4px;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .clarification {
@@ -2134,7 +2307,7 @@ button {
 .clarification strong {
   display: block;
   margin-bottom: 2px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2153,7 +2326,7 @@ button {
   padding-top: 8px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .ai-pending {
@@ -2224,7 +2397,7 @@ button {
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .decision-comment {
@@ -2238,7 +2411,7 @@ button {
 .decision-ai-note {
   flex-basis: 100%;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .decision-actions {
@@ -2254,7 +2427,7 @@ button {
 .decision-hint {
   margin: 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
 }
 
@@ -2309,7 +2482,7 @@ button {
   justify-content: space-between;
   gap: 8px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -2317,7 +2490,7 @@ button {
 
 .field-label small {
   color: var(--muted-2);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -2361,7 +2534,7 @@ button {
 .category-option small {
   grid-column: 2;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.25;
 }
 
@@ -2385,11 +2558,14 @@ button {
   resize: vertical;
   border: 1px solid var(--line);
   border-radius: 7px;
-  outline: none;
   background: var(--surface);
   color: var(--text);
   font-size: 13px;
   line-height: 1.45;
+}
+
+.comment-field textarea:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .comment-field textarea:focus {
@@ -2431,7 +2607,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .history-list {
@@ -2454,14 +2630,14 @@ button {
 .history-meta {
   margin-left: auto;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .history-comment {
   flex-basis: 100%;
   margin: 0;
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .drawer-skeleton {
@@ -2574,11 +2750,14 @@ button {
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  outline: none;
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 12.5px;
+}
+
+.import-input:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .import-input:focus {
@@ -2608,7 +2787,7 @@ button {
 .import-or {
   width: 100%;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .import-file {
@@ -2630,7 +2809,7 @@ button {
   border-radius: 7px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .import-files strong {
@@ -2645,7 +2824,7 @@ button {
   overflow: hidden;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2697,7 +2876,7 @@ button {
 .import-stats span {
   display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .import-stats strong {
@@ -2719,7 +2898,7 @@ button {
 .import-warnings p {
   margin: 0;
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.4;
 }
 
@@ -2813,13 +2992,13 @@ button {
 .calc-lines li::marker {
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .calc-inputs h3 {
   margin: 0 0 8px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2841,7 +3020,7 @@ button {
   border-radius: 6px;
   background: var(--surface);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .calc-input strong {
@@ -2854,7 +3033,7 @@ button {
 
 .calc-input small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .calc-note {
@@ -2865,7 +3044,7 @@ button {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -3187,4 +3366,53 @@ button {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* --- Экран сбоя ---------------------------------------------------------------
+   Заменяет белый экран, если рендер упал или контракт с API разошёлся. */
+.screen-error {
+  max-width: 640px;
+  margin: 12vh auto;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 18px 48px rgb(20 30 22 / 8%);
+}
+
+.screen-error h1 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: -0.01em;
+}
+
+.screen-error p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-soft);
+}
+
+.screen-error code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.screen-error pre {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-soft);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+
+.screen-error .primary-button {
+  align-self: flex-start;
+  margin-top: 4px;
 }

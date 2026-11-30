@@ -1,4 +1,12 @@
-import type { LiveMetrics, ShiftListItem, ShiftSummary } from '../api'
+import { useEffect, useState } from 'react'
+import {
+  ApiError,
+  fetchSimulationStatus,
+  startSimulation,
+  type LiveMetrics,
+  type ShiftListItem,
+  type ShiftSummary,
+} from '../api'
 import type { FeedStatus } from '../hooks/useShiftFeed'
 import {
   fmtDate,
@@ -7,7 +15,14 @@ import {
   fmtWeekday,
   stateLabel,
 } from '../format'
-import { IconChevronDown, IconClock, IconRefresh, IconUpload, IconWifi } from './icons'
+import {
+  IconAlert,
+  IconChevronDown,
+  IconClock,
+  IconRefresh,
+  IconUpload,
+  IconWifi,
+} from './icons'
 
 type Props = {
   shifts: ShiftListItem[]
@@ -28,6 +43,15 @@ const feedCopy: Record<FeedStatus, string> = {
   missing: 'Смена не найдена',
 }
 
+/** Скорость прогона эмулятора: 600× — смена (8 ч) проигрывается за ~48 с. */
+const SIMULATION_SPEED = 600
+const SIMULATION_POLL_MS = 2000
+
+/** GET /api/simulate отвечает свободной схемой — читаем только нужный флаг. */
+type SimulationStatus = { running?: boolean; exit_code?: number | null }
+
+const isRunning = (status: SimulationStatus) => status.running === true
+
 export function TopBar({
   shifts,
   shiftId,
@@ -46,6 +70,65 @@ export function TopBar({
       ? (new Date(live.as_of).getTime() - new Date(since).getTime()) / 60000
       : null
   const asOf = live?.as_of ?? summary?.end
+
+  const [simRunning, setSimRunning] = useState(false)
+  const [simStarting, setSimStarting] = useState(false)
+  const [simError, setSimError] = useState<string | null>(null)
+
+  // Прогон мог быть запущен до перезагрузки экрана — подхватываем его состояние.
+  useEffect(() => {
+    let cancelled = false
+    fetchSimulationStatus()
+      .then((status) => {
+        if (!cancelled) setSimRunning(isRunning(status as SimulationStatus))
+      })
+      .catch(() => {
+        // Статус недоступен — оставляем кнопку в покое, клик всё равно покажет ошибку.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Пока идёт прогон — опрашиваем статус, пока эмулятор не остановится.
+  useEffect(() => {
+    if (!simRunning) return
+    let cancelled = false
+    const timer = window.setInterval(() => {
+      fetchSimulationStatus()
+        .then((status) => {
+          if (!cancelled && !isRunning(status as SimulationStatus)) setSimRunning(false)
+        })
+        .catch(() => {
+          if (!cancelled) setSimRunning(false)
+        })
+    }, SIMULATION_POLL_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [simRunning])
+
+  const handleSimulate = async () => {
+    if (!shiftId || simRunning || simStarting) return
+    setSimStarting(true)
+    setSimError(null)
+    try {
+      await startSimulation(shiftId, SIMULATION_SPEED)
+      setSimRunning(true)
+    } catch (error) {
+      // 409 — прогон уже идёт: это не ошибка, просто переключаемся в режим прогона.
+      if (error instanceof ApiError && error.status === 409) {
+        setSimRunning(true)
+      } else {
+        setSimError(
+          error instanceof Error ? error.message : 'Не удалось запустить прогон смены',
+        )
+      }
+    } finally {
+      setSimStarting(false)
+    }
+  }
 
   return (
     <header className="topbar">
@@ -137,6 +220,32 @@ export function TopBar({
           <IconUpload size={15} />
           <span>Импорт</span>
         </button>
+
+        <button
+          type="button"
+          className={`topbar-sim${simRunning ? ' is-running' : ''}`}
+          onClick={handleSimulate}
+          disabled={simRunning || simStarting}
+          title={
+            simRunning
+              ? 'Эмулятор уже прогоняет смену на сервере'
+              : `Прогнать смену ${shiftId ?? ''} на сервере (эмулятор, ×${SIMULATION_SPEED})`
+          }
+        >
+          {simRunning ? (
+            <span className="live-dot" />
+          ) : (
+            <span className="sim-play" aria-hidden="true" />
+          )}
+          <span>{simRunning ? 'Идёт прогон…' : 'Прогон смены'}</span>
+        </button>
+
+        {simError && (
+          <span className="action-error" role="alert">
+            <IconAlert size={14} />
+            {simError}
+          </span>
+        )}
 
         <button
           type="button"

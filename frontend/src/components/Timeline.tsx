@@ -53,6 +53,12 @@ export function Timeline({
     stops.find((stop) => stop.end === null) ??
     [...stops].sort((a, b) => b.duration_min - a.duration_min)[0] ??
     null
+  const highlightCaption =
+    highlighted && highlighted.record_id === selectedStopId
+      ? 'Выбранная остановка'
+      : highlighted && highlighted.end === null
+        ? 'Текущая остановка'
+        : 'Крупнейшая остановка'
   const highlightEnd = highlighted?.end ?? live?.as_of ?? timeline.end
   const highlightLeft = highlighted ? pos(highlighted.start) : 0
   const highlightWidth = highlighted ? Math.max(pos(highlightEnd) - highlightLeft, 1.2) : 0
@@ -73,7 +79,11 @@ export function Timeline({
             onClick={() => onSelectStop(highlighted.record_id)}
           >
             <span className="timeline-window-dot" />
+            <span className="timeline-window-caption">{highlightCaption}:</span>
             {fmtTime(highlighted.start)}–{highlighted.end ? fmtTime(highlighted.end) : 'сейчас'}
+            <span className="timeline-window-sep" aria-hidden="true">
+              ·
+            </span>
             <strong>{fmtDuration(highlightDuration)}</strong>
           </button>
         )}
@@ -195,6 +205,33 @@ export function Timeline({
           </div>
         </div>
       </div>
+
+      <ul className="timeline-legend" aria-label="Обозначения на таймлайне">
+        <li className="timeline-legend-item">
+          <span className="timeline-legend-swatch is-run" aria-hidden="true" />
+          работа
+        </li>
+        <li className="timeline-legend-item" title="Цвет полосы — причина простоя из панели причин">
+          <span className="timeline-legend-swatch is-stop" aria-hidden="true" />
+          остановка
+        </li>
+        <li className="timeline-legend-item">
+          <span className="timeline-legend-swatch is-break" aria-hidden="true" />
+          перерыв
+        </li>
+        <li className="timeline-legend-item">
+          <span className="timeline-legend-swatch is-no-signal" aria-hidden="true" />
+          нет связи
+        </li>
+        <li className="timeline-legend-item">
+          <span className="timeline-legend-swatch is-message" aria-hidden="true" />
+          сообщение станка
+        </li>
+        <li className="timeline-legend-item">
+          <span className="timeline-legend-swatch is-note" aria-hidden="true" />
+          заметка мастера
+        </li>
+      </ul>
     </section>
   )
 }
