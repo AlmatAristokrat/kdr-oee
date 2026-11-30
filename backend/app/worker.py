@@ -18,17 +18,25 @@ from app.db import SessionLocal
 from app.events import EventIn, apply_event, latest_time, live_metrics
 from app.queries import get_shift
 from app.schemas import LiveMetrics
+from app.stop_service import classify_shifts
 
 log = logging.getLogger(__name__)
 
 
 def apply_threadsafe(payload: dict) -> dict:
-    """Применить событие в отдельном потоке и вернуть живые показатели для рассылки."""
+    """Применить событие в отдельном потоке и вернуть живые показатели для рассылки.
+
+    Классификация остановок — часть записи, значит её место в воркере, а не в API: в режиме
+    брокера API только публикует. Иначе после живого прогона карточки остановок остались бы
+    без вердикта ИИ.
+    """
     event = EventIn.model_validate(payload)
     with SessionLocal() as session:
         changed = apply_event(session, event)
         shift = get_shift(session, event.shift_id, event.machine_id)
         live = LiveMetrics.model_validate(live_metrics(session, shift, latest_time(session, shift)))
+        if changed:
+            classify_shifts(session, [shift])
     return {"changed": changed, "live": live.model_dump(mode="json")}
 
 

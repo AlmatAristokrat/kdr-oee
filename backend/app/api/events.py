@@ -19,6 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import bus, models
+from app.config import get_settings
 from app.db import SessionLocal
 from app.dependencies import SessionDep, require_api_key
 from app.emulator import spawn
@@ -115,7 +116,8 @@ def start_simulation(
     speed: float = Query(default=600, gt=0, description="Ускорение времени"),
 ) -> dict:
     global _simulation
-    base_url = str(request.base_url).rstrip("/")
+    # В контейнере внешний адрес не равен внутреннему: compose задаёт SIMULATION_URL
+    base_url = get_settings().simulation_url.rstrip("/") or str(request.base_url).rstrip("/")
     with _simulation_lock:
         if _simulation is not None and _simulation.poll() is None:
             raise HTTPException(409, "Эмулятор уже запущен")

@@ -1,7 +1,7 @@
 services:
   # Площадка: PostgreSQL. Демо с нулевыми зависимостями — `task dev` на SQLite (docs/adr/0001).
   postgres:
-    image: postgres:17-alpine
+    image: docker.io/library/postgres:17-alpine
     environment:
       POSTGRES_DB: oee
       POSTGRES_USER: oee
@@ -18,7 +18,7 @@ services:
 
   # Шина событий: приём отделён от рассылки (docs/adr/0004). Консоль: http://localhost:15672
   rabbitmq:
-    image: rabbitmq:3.13-management-alpine
+    image: docker.io/library/rabbitmq:3.13-management-alpine
     environment:
       RABBITMQ_DEFAULT_USER: oee
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-oee}
@@ -48,6 +48,8 @@ services:
       AUTO_MIGRATE: "true"
       AUTO_IMPORT_ON_START: "true"
       AUTO_IMPORT_PATH: data/seed/S01
+      # эмулятор шлёт события самому себе; внешний адрес из запроса внутри контейнера не работает
+      SIMULATION_URL: http://127.0.0.1:8000
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:

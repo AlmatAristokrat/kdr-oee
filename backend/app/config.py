@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     event_bus: Literal["none", "rabbitmq"] = "none"
     rabbitmq_url: str = "amqp://oee:oee@localhost:5672/"
 
+    # Куда эмулятор шлёт события при POST /api/simulate. Пусто — берём адрес из запроса.
+    # В контейнере запрос приходит через nginx, и localhost снаружи недоступен изнутри,
+    # поэтому compose задаёт http://127.0.0.1:8000.
+    simulation_url: str = ""
+
     # Схема создаётся миграциями при старте (демо, площадка). В тестах выключено:
     # conftest создаёт схему через create_all, чтобы 94 теста не платили за alembic.
     auto_migrate: bool = True
