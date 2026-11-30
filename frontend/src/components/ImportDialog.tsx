@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { importFiles, importShift, type ImportResult } from '../api'
+import { fetchImportSources, importFiles, importShift, type ImportResult, type ImportSource } from '../api'
 import { fmtInt } from '../format'
 import { IconAlert, IconCheck, IconUpload, IconX } from './icons'
 
@@ -11,7 +11,8 @@ type Props = {
 export function ImportDialog({ onClose, onImported }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [path, setPath] = useState('data/basic/S01')
+  const [path, setPath] = useState('data/seed/S01')
+  const [sources, setSources] = useState<ImportSource[]>([])
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -27,7 +28,27 @@ export function ImportDialog({ onClose, onImported }: Props) {
     }
   }, [])
 
-  const close = () => dialogRef.current?.close()
+  useEffect(() => {
+    // Список готовых наборов: экран не зашивает пути, которых может не быть на диске
+    let alive = true
+    fetchImportSources()
+      .then((list) => {
+        if (!alive) return
+        setSources(list)
+        if (list.length > 0) setPath((current) => (current === 'data/seed/S01' ? list[0].path : current))
+      })
+      .catch(() => {
+        /* список — подсказка; ручной ввод пути остаётся рабочим */
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // Пока идёт загрузка, диалог не закрываем: иначе результат импорта теряется
+  const close = () => {
+    if (!busy) dialogRef.current?.close()
+  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -64,6 +85,9 @@ export function ImportDialog({ onClose, onImported }: Props) {
       className="import-dialog"
       aria-labelledby="import-dialog-title"
       onClose={onClose}
+      onCancel={(event) => {
+        if (busy) event.preventDefault()
+      }}
       onClick={(event) => {
         if (event.target === dialogRef.current) close()
       }}
@@ -74,7 +98,13 @@ export function ImportDialog({ onClose, onImported }: Props) {
             <span className="eyebrow">Данные</span>
             <h2 id="import-dialog-title">Загрузить смену из CSV</h2>
           </div>
-          <button type="button" className="icon-button" onClick={close} aria-label="Закрыть импорт">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={close}
+            disabled={busy}
+            aria-label="Закрыть импорт"
+          >
             <IconX size={18} />
           </button>
         </header>
@@ -91,30 +121,29 @@ export function ImportDialog({ onClose, onImported }: Props) {
               className="import-input"
               value={path}
               onChange={(event) => setPath(event.target.value)}
-              placeholder="data/basic/S01"
+              placeholder="data/seed/S01"
               disabled={busy || files.length > 0}
               autoFocus
             />
           </label>
 
-          <div className="import-presets">
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={() => setPath('data/basic/S01')}
-              disabled={busy || files.length > 0}
-            >
-              S01
-            </button>
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={() => setPath('data/advanced')}
-              disabled={busy || files.length > 0}
-            >
-              Все смены S02–S10
-            </button>
-          </div>
+          {sources.length > 0 && (
+            <div className="import-presets">
+              {sources.map((source) => (
+                <button
+                  key={source.path}
+                  type="button"
+                  className={`ghost-button${source.path === path ? ' is-active' : ''}`}
+                  onClick={() => setPath(source.path)}
+                  disabled={busy || files.length > 0}
+                  title={source.path}
+                >
+                  {source.shift_ids.join(', ') || source.path}
+                  <span className="soft-badge">{source.machine_ids.join(', ')}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="import-or">или загрузите CSV-файлы с компьютера</div>
 

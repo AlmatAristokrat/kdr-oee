@@ -378,6 +378,58 @@
         "title": "ImportResponse",
         "type": "object"
       },
+      "ImportSourceOut": {
+        "description": "Набор CSV, доступный для загрузки без ручного ввода пути.",
+        "properties": {
+          "has_cycles": {
+            "description": "Есть ли cycles.csv (детализация по циклам)",
+            "title": "Has Cycles",
+            "type": "boolean"
+          },
+          "machine_ids": {
+            "description": "Станки в наборе",
+            "examples": [
+              [
+                "TPA-01"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Machine Ids",
+            "type": "array"
+          },
+          "path": {
+            "description": "Каталог относительно корня проекта",
+            "examples": [
+              "data/seed/S01"
+            ],
+            "title": "Path",
+            "type": "string"
+          },
+          "shift_ids": {
+            "description": "Смены в наборе",
+            "examples": [
+              [
+                "S01"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Shift Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "shift_ids",
+          "machine_ids",
+          "has_cycles"
+        ],
+        "title": "ImportSourceOut",
+        "type": "object"
+      },
       "InputValue": {
         "properties": {
           "label": {
@@ -1998,7 +2050,7 @@
                   "path": {
                     "description": "Каталог с CSV относительно корня проекта, внутри DATA_DIR",
                     "examples": [
-                      "data/basic/S01"
+                      "data/seed/S01"
                     ],
                     "title": "Path",
                     "type": "string"
@@ -2084,6 +2136,32 @@
           }
         },
         "summary": "Загрузить набор CSV",
+        "tags": [
+          "импорт"
+        ]
+      }
+    },
+    "/api/import/sources": {
+      "get": {
+        "description": "Сканирует DATA_DIR. Экран импорта показывает этот список вместо жёстко заданных путей.",
+        "operationId": "listImportSources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportSourceOut"
+                  },
+                  "title": "Response Listimportsources",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Наборы CSV, доступные для загрузки",
         "tags": [
           "импорт"
         ]

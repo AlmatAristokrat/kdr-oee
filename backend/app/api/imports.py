@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 
 from app.db import get_session
-from app.importer import ImportResult, import_files, import_path
-from app.schemas import ErrorResponse, ImportPathRequest, ImportResponse
+from app.importer import ImportResult, discover_sources, import_files, import_path
+from app.schemas import ErrorResponse, ImportPathRequest, ImportResponse, ImportSourceOut
 from app.stop_service import ClassificationStats, classify_shift_keys
 
 router = APIRouter(tags=["импорт"])
@@ -34,20 +34,34 @@ _OPENAPI_BODY = {
 
 
 def _to_response(result: ImportResult, stats: ClassificationStats | None) -> ImportResponse:
-    return ImportResponse.model_validate({
-        "source": result.source,
-        "shifts": result.shifts,
-        "files": {k: asdict(v) for k, v in result.files.items()},
-        "classification": asdict(stats) if stats else None,
-        "warnings": [asdict(w) for w in result.warnings],
-    })
+    return ImportResponse.model_validate(
+        {
+            "source": result.source,
+            "shifts": result.shifts,
+            "files": {k: asdict(v) for k, v in result.files.items()},
+            "classification": asdict(stats) if stats else None,
+            "warnings": [asdict(w) for w in result.warnings],
+        }
+    )
+
+
+@router.get(
+    "/import/sources",
+    operation_id="listImportSources",
+    summary="Наборы CSV, доступные для загрузки",
+    description="Сканирует DATA_DIR. Экран импорта показывает этот список вместо жёстко заданных путей.",
+    response_model=list[ImportSourceOut],
+)
+def list_sources() -> list[ImportSourceOut]:
+    return [ImportSourceOut(**asdict(source)) for source in discover_sources()]
 
 
 @router.post(
     "/import",
+    operation_id="importData",
     summary="Загрузить набор CSV",
     description="Идемпотентно: повторная загрузка обновляет записи по ключам и не создаёт дублей. "
-                "Атомарно: при ошибке валидации ничего не записывается.",
+    "Атомарно: при ошибке валидации ничего не записывается.",
     response_model=ImportResponse,
     responses={400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}, 415: {"model": ErrorResponse}},
     openapi_extra=_OPENAPI_BODY,
@@ -76,7 +90,7 @@ async def import_data(
         result = await run_in_threadpool(import_path, session, body.path)
 
     else:
-        raise HTTPException(415, "Поддерживаются multipart/form-data (поле files) и application/json ({\"path\": ...})")
+        raise HTTPException(415, 'Поддерживаются multipart/form-data (поле files) и application/json ({"path": ...})')
 
     stats = await run_in_threadpool(classify_shift_keys, session, result.shift_keys) if classify else None
     return _to_response(result, stats)

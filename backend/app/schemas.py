@@ -27,8 +27,18 @@ class ErrorResponse(BaseModel):
 
 
 class ImportPathRequest(BaseModel):
-    path: str = Field(description="Каталог с CSV относительно корня проекта, внутри DATA_DIR",
-                      examples=["data/basic/S01"])
+    path: str = Field(
+        description="Каталог с CSV относительно корня проекта, внутри DATA_DIR", examples=["data/seed/S01"]
+    )
+
+
+class ImportSourceOut(BaseModel):
+    """Набор CSV, доступный для загрузки без ручного ввода пути."""
+
+    path: str = Field(description="Каталог относительно корня проекта", examples=["data/seed/S01"])
+    shift_ids: list[str] = Field(description="Смены в наборе", examples=[["S01"]])
+    machine_ids: list[str] = Field(description="Станки в наборе", examples=[["TPA-01"]])
+    has_cycles: bool = Field(description="Есть ли cycles.csv (детализация по циклам)")
 
 
 class ImportIssueOut(BaseModel):

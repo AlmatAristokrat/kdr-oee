@@ -2592,6 +2592,19 @@ button {
   flex-wrap: wrap;
 }
 
+.import-presets .ghost-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.import-presets .ghost-button.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .import-or {
   width: 100%;
   color: var(--muted);

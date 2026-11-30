@@ -217,6 +217,38 @@ export type ImportResponse = {
 };
 
 /**
+ * ImportSourceOut
+ *
+ * Набор CSV, доступный для загрузки без ручного ввода пути.
+ */
+export type ImportSourceOut = {
+    /**
+     * Has Cycles
+     *
+     * Есть ли cycles.csv (детализация по циклам)
+     */
+    has_cycles: boolean;
+    /**
+     * Machine Ids
+     *
+     * Станки в наборе
+     */
+    machine_ids: Array<string>;
+    /**
+     * Path
+     *
+     * Каталог относительно корня проекта
+     */
+    path: string;
+    /**
+     * Shift Ids
+     *
+     * Смены в наборе
+     */
+    shift_ids: Array<string>;
+};
+
+/**
  * InputValue
  */
 export type InputValue = {
@@ -1178,6 +1210,24 @@ export type ImportDataResponses = {
 };
 
 export type ImportDataResponse = ImportDataResponses[keyof ImportDataResponses];
+
+export type ListImportSourcesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/import/sources';
+};
+
+export type ListImportSourcesResponses = {
+    /**
+     * Response Listimportsources
+     *
+     * Successful Response
+     */
+    200: Array<ImportSourceOut>;
+};
+
+export type ListImportSourcesResponse = ListImportSourcesResponses[keyof ListImportSourcesResponses];
 
 export type ListShiftsData = {
     body?: never;

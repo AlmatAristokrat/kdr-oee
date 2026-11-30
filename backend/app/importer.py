@@ -15,6 +15,7 @@ CLI:
 import argparse
 import csv
 import io
+import itertools
 import sys
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -127,7 +128,9 @@ class _Row:
             self.error("bad_datetime", f"{col}: «{value}» — не время ISO 8601")
             return datetime.min
         if parsed.tzinfo is None:
-            self.error("naive_datetime", f"{col}: «{value}» — нет смещения часового пояса (ожидается, например, +05:00)")
+            self.error(
+                "naive_datetime", f"{col}: «{value}» — нет смещения часового пояса (ожидается, например, +05:00)"
+            )
         return parsed
 
     def int_(self, col: str, min_value: int | None = None) -> int:
@@ -268,23 +271,62 @@ FILE_SPECS: dict[str, FileSpec] = {
         FileSpec(
             "shifts",
             models.Shift,
-            ("machine_id", "shift_id", "product", "start", "end", "planned_seconds", "ideal_cycle_s",
-             "active_cavities", "target_good"),
+            (
+                "machine_id",
+                "shift_id",
+                "product",
+                "start",
+                "end",
+                "planned_seconds",
+                "ideal_cycle_s",
+                "active_cavities",
+                "target_good",
+            ),
             ("machine_id", "shift_id"),
             _parse_shift,
         ),
-        FileSpec("planned_breaks", models.PlannedBreak, ("machine_id", "shift_id", "start", "end"),
-                 ("machine_id", "shift_id", "start"), _parse_break),
-        FileSpec("states", models.StateInterval, ("machine_id", "shift_id", "record_id", "start", "end", "state"),
-                 ("record_id",), _parse_state),
-        FileSpec("messages", models.MachineMessage, ("machine_id", "shift_id", "record_id", "time", "message"),
-                 ("record_id",), _parse_message),
-        FileSpec("notes", models.MasterNote, ("machine_id", "shift_id", "record_id", "start", "end", "comment"),
-                 ("record_id",), _parse_note),
-        FileSpec("quality", models.QualityReport, ("machine_id", "shift_id", "scope", "produced", "rejected"),
-                 ("machine_id", "shift_id"), _parse_quality),
-        FileSpec("cycles", models.Cycle, ("machine_id", "shift_id", "cycle_no", "end", "duration_s", "produced"),
-                 ("machine_id", "shift_id", "cycle_no"), _parse_cycle),
+        FileSpec(
+            "planned_breaks",
+            models.PlannedBreak,
+            ("machine_id", "shift_id", "start", "end"),
+            ("machine_id", "shift_id", "start"),
+            _parse_break,
+        ),
+        FileSpec(
+            "states",
+            models.StateInterval,
+            ("machine_id", "shift_id", "record_id", "start", "end", "state"),
+            ("record_id",),
+            _parse_state,
+        ),
+        FileSpec(
+            "messages",
+            models.MachineMessage,
+            ("machine_id", "shift_id", "record_id", "time", "message"),
+            ("record_id",),
+            _parse_message,
+        ),
+        FileSpec(
+            "notes",
+            models.MasterNote,
+            ("machine_id", "shift_id", "record_id", "start", "end", "comment"),
+            ("record_id",),
+            _parse_note,
+        ),
+        FileSpec(
+            "quality",
+            models.QualityReport,
+            ("machine_id", "shift_id", "scope", "produced", "rejected"),
+            ("machine_id", "shift_id"),
+            _parse_quality,
+        ),
+        FileSpec(
+            "cycles",
+            models.Cycle,
+            ("machine_id", "shift_id", "cycle_no", "end", "duration_s", "produced"),
+            ("machine_id", "shift_id", "cycle_no"),
+            _parse_cycle,
+        ),
     )
 }
 _SPEC_BY_FILENAME = {spec.filename: spec for spec in FILE_SPECS.values()}
@@ -302,8 +344,9 @@ def _parse_file(spec: FileSpec, content: bytes, errors: list[ImportIssue]) -> li
     reader.fieldnames = header
     missing = [c for c in spec.columns if c not in header]
     if missing:
-        errors.append(ImportIssue("missing_columns", f"Нет обязательных колонок: {', '.join(missing)}",
-                                  file=spec.filename))
+        errors.append(
+            ImportIssue("missing_columns", f"Нет обязательных колонок: {', '.join(missing)}", file=spec.filename)
+        )
         return []
 
     rows: list[dict[str, Any]] = []
@@ -317,8 +360,7 @@ def _parse_file(spec: FileSpec, content: bytes, errors: list[ImportIssue]) -> li
             continue
         key = tuple(parsed[c] for c in spec.key)
         if key in seen_keys:
-            row.error("duplicate_key",
-                      f"Повтор ключа {', '.join(map(str, key))} (уже был в строке {seen_keys[key]})")
+            row.error("duplicate_key", f"Повтор ключа {', '.join(map(str, key))} (уже был в строке {seen_keys[key]})")
             continue
         seen_keys[key] = row.line
         rows.append(parsed)
@@ -330,7 +372,7 @@ def _parse_file(spec: FileSpec, content: bytes, errors: list[ImportIssue]) -> li
 
 def _chunks(items: Sequence[Any], size: int) -> Iterable[Sequence[Any]]:
     for i in range(0, len(items), size):
-        yield items[i:i + size]
+        yield items[i : i + size]
 
 
 def _upsert(session: Session, spec: FileSpec, rows: list[dict[str, Any]]) -> TableStats:
@@ -342,7 +384,8 @@ def _upsert(session: Session, spec: FileSpec, rows: list[dict[str, Any]]) -> Tab
     if spec.key == ("record_id",):
         ids = [k[0] for k in keys]
         for chunk in _chunks(ids, 500):
-            existing.update((rid,) for rid in session.scalars(select(model.record_id).where(model.record_id.in_(chunk))))
+            stmt = select(model.record_id).where(model.record_id.in_(chunk))
+            existing.update((rid,) for rid in session.scalars(stmt))
     else:
         key_columns = [getattr(model, c) for c in spec.key]
         pairs = sorted({(r["machine_id"], r["shift_id"]) for r in rows})
@@ -384,10 +427,14 @@ def _check_shift_refs(session: Session, parsed: dict[str, list[dict[str, Any]]])
         )
         known.update(tuple(row) for row in session.execute(stmt))
     return [
-        ImportIssue("shift_not_found",
-                    f"Смена {shift_id} станка {machine_id} не найдена: строк — {count}. "
-                    f"Загрузите shifts.csv вместе с этим файлом или раньше",
-                    file=filename, machine_id=machine_id, shift_id=shift_id)
+        ImportIssue(
+            "shift_not_found",
+            f"Смена {shift_id} станка {machine_id} не найдена: строк — {count}. "
+            f"Загрузите shifts.csv вместе с этим файлом или раньше",
+            file=filename,
+            machine_id=machine_id,
+            shift_id=shift_id,
+        )
         for (filename, machine_id, shift_id), count in sorted(refs.items())
         if (machine_id, shift_id) not in known
     ]
@@ -397,7 +444,11 @@ def _shift_filter(model: type[models.Base], machine_id: str, shift_id: str) -> A
     return (model.machine_id == machine_id) & (model.shift_id == shift_id)
 
 
-def check_shift_consistency(session: Session, machine_id: str, shift_id: str) -> tuple[list[ImportIssue], list[ImportIssue]]:
+def check_shift_consistency(
+    session: Session,
+    machine_id: str,
+    shift_id: str,
+) -> tuple[list[ImportIssue], list[ImportIssue]]:
     """Проверка итогового состояния смены в БД. Возвращает (ошибки, предупреждения)."""
     errors: list[ImportIssue] = []
     warnings: list[ImportIssue] = []
@@ -417,74 +468,114 @@ def check_shift_consistency(session: Session, machine_id: str, shift_id: str) ->
     ).all()
 
     # Пересечения интервалов состояний — ошибка: одна и та же минута не может быть и работой, и остановкой
-    for prev, cur in zip(states, states[1:]):
+    for prev, cur in itertools.pairwise(states):
         if prev.end is None or prev.end > cur.start:
-            errors.append(ImportIssue(
-                "states_overlap",
-                f"Интервалы {prev.record_id} и {cur.record_id} пересекаются "
-                f"({fmt_hm(cur.start)} < конец {prev.record_id})", file="states.csv", **loc))
+            errors.append(
+                ImportIssue(
+                    "states_overlap",
+                    f"Интервалы {prev.record_id} и {cur.record_id} пересекаются "
+                    f"({fmt_hm(cur.start)} < конец {prev.record_id})",
+                    file="states.csv",
+                    **loc,
+                )
+            )
 
     for s in states:
         if s.start < shift.start or (s.end is not None and s.end > shift.end):
-            warnings.append(ImportIssue(
-                "state_outside_shift",
-                f"Интервал {s.record_id} выходит за границы смены {fmt_hm(shift.start)}–{fmt_hm(shift.end)}",
-                file="states.csv", **loc))
+            warnings.append(
+                ImportIssue(
+                    "state_outside_shift",
+                    f"Интервал {s.record_id} выходит за границы смены {fmt_hm(shift.start)}–{fmt_hm(shift.end)}",
+                    file="states.csv",
+                    **loc,
+                )
+            )
 
     if states:
         cursor = shift.start
         for s in states:
             if s.start > cursor:
-                warnings.append(ImportIssue(
-                    "states_gap", f"Нет данных о состоянии {fmt_hm(cursor)}–{fmt_hm(s.start)}",
-                    file="states.csv", **loc))
+                warnings.append(
+                    ImportIssue(
+                        "states_gap",
+                        f"Нет данных о состоянии {fmt_hm(cursor)}–{fmt_hm(s.start)}",
+                        file="states.csv",
+                        **loc,
+                    )
+                )
             if s.end is not None:
                 cursor = max(cursor, s.end)
         if cursor < shift.end:
-            warnings.append(ImportIssue(
-                "states_gap", f"Нет данных о состоянии {fmt_hm(cursor)}–{fmt_hm(shift.end)}",
-                file="states.csv", **loc))
+            warnings.append(
+                ImportIssue(
+                    "states_gap",
+                    f"Нет данных о состоянии {fmt_hm(cursor)}–{fmt_hm(shift.end)}",
+                    file="states.csv",
+                    **loc,
+                )
+            )
 
     # planned_seconds должен быть «смена минус перерывы»
     duration_s = (shift.end - shift.start).total_seconds()
     break_s = sum((b.end - b.start).total_seconds() for b in breaks)
     if abs(duration_s - break_s - shift.planned_seconds) > _TOLERANCE_S:
-        warnings.append(ImportIssue(
-            "planned_seconds_mismatch",
-            f"planned_seconds = {shift.planned_seconds} с, а длительность смены минус перерывы = "
-            f"{duration_s - break_s:.0f} с. В расчёте используется planned_seconds",
-            file="shifts.csv", **loc))
+        warnings.append(
+            ImportIssue(
+                "planned_seconds_mismatch",
+                f"planned_seconds = {shift.planned_seconds} с, а длительность смены минус перерывы = "
+                f"{duration_s - break_s:.0f} с. В расчёте используется planned_seconds",
+                file="shifts.csv",
+                **loc,
+            )
+        )
 
     break_state_s = sum((s.end - s.start).total_seconds() for s in states if s.state == "BREAK" and s.end)
     if states and abs(break_state_s - break_s) > _TOLERANCE_S:
-        warnings.append(ImportIssue(
-            "breaks_mismatch",
-            f"BREAK в журнале состояний — {break_state_s / 60:.0f} мин, по расписанию перерывов — {break_s / 60:.0f} мин",
-            file="states.csv", **loc))
+        warnings.append(
+            ImportIssue(
+                "breaks_mismatch",
+                f"BREAK в журнале состояний — {break_state_s / 60:.0f} мин, "
+                f"по расписанию перерывов — {break_s / 60:.0f} мин",
+                file="states.csv",
+                **loc,
+            )
+        )
 
     no_signal_s = sum((s.end - s.start).total_seconds() for s in states if s.state == "NO_SIGNAL" and s.end)
     if no_signal_s > 0:
         coverage = 100 * (1 - no_signal_s / shift.planned_seconds)
-        warnings.append(ImportIssue(
-            "incomplete_shift",
-            f"Неполная смена: нет связи {no_signal_s / 60:.0f} мин, покрытие данными {coverage:.2f} %",
-            file="states.csv", **loc))
+        warnings.append(
+            ImportIssue(
+                "incomplete_shift",
+                f"Неполная смена: нет связи {no_signal_s / 60:.0f} мин, покрытие данными {coverage:.2f} %",
+                file="states.csv",
+                **loc,
+            )
+        )
 
     # Сверка выпуска: сумма по циклам дублирует сводку качества
     quality = session.get(models.QualityReport, (machine_id, shift_id))
     cycles_sum, cycles_count = session.execute(
-        select(func.coalesce(func.sum(models.Cycle.produced), 0), func.count())
-        .where(_shift_filter(models.Cycle, machine_id, shift_id))
+        select(func.coalesce(func.sum(models.Cycle.produced), 0), func.count()).where(
+            _shift_filter(models.Cycle, machine_id, shift_id)
+        )
     ).one()
     if quality is None:
         if states:
-            warnings.append(ImportIssue(
-                "quality_missing", "Нет сводки качества — качество и OEE не рассчитать", file="quality.csv", **loc))
+            warnings.append(
+                ImportIssue(
+                    "quality_missing", "Нет сводки качества — качество и OEE не рассчитать", file="quality.csv", **loc
+                )
+            )
     elif cycles_count and cycles_sum != quality.produced:
-        warnings.append(ImportIssue(
-            "cycles_mismatch",
-            f"Сумма produced по циклам ({cycles_sum}) не совпадает со сводкой качества ({quality.produced})",
-            file="cycles.csv", **loc))
+        warnings.append(
+            ImportIssue(
+                "cycles_mismatch",
+                f"Сумма produced по циклам ({cycles_sum}) не совпадает со сводкой качества ({quality.produced})",
+                file="cycles.csv",
+                **loc,
+            )
+        )
 
     # Сообщения и заметки, которые не удалось привязать ни к одной остановке
     stops = [s for s in states if s.state == "STOP"]
@@ -495,14 +586,23 @@ def check_shift_consistency(session: Session, machine_id: str, shift_id: str) ->
         select(models.MasterNote).where(_shift_filter(models.MasterNote, machine_id, shift_id))
     ).all()
     for m in unmatched_messages(stops, messages):
-        warnings.append(ImportIssue(
-            "message_outside_stop", f"Сообщение {m.record_id} ({fmt_hm(m.time)}) не попадает ни в одну остановку",
-            file="messages.csv", **loc))
+        warnings.append(
+            ImportIssue(
+                "message_outside_stop",
+                f"Сообщение {m.record_id} ({fmt_hm(m.time)}) не попадает ни в одну остановку",
+                file="messages.csv",
+                **loc,
+            )
+        )
     for n in unmatched_notes(stops, notes):
-        warnings.append(ImportIssue(
-            "note_outside_stop",
-            f"Заметка {n.record_id} ({fmt_hm(n.start)}–{fmt_hm(n.end)}) не пересекается ни с одной остановкой",
-            file="notes.csv", **loc))
+        warnings.append(
+            ImportIssue(
+                "note_outside_stop",
+                f"Заметка {n.record_id} ({fmt_hm(n.start)}–{fmt_hm(n.end)}) не пересекается ни с одной остановкой",
+                file="notes.csv",
+                **loc,
+            )
+        )
 
     return errors, warnings
 
@@ -517,9 +617,11 @@ def import_files(session: Session, files: Mapping[str, bytes], source: str) -> I
         filename = Path(name).name.lower()
         spec = _SPEC_BY_FILENAME.get(filename)
         if spec is None:
-            warnings.append(ImportIssue(
-                "unknown_file",
-                f"Файл пропущен: ожидаются {', '.join(_SPEC_BY_FILENAME)}", file=Path(name).name))
+            warnings.append(
+                ImportIssue(
+                    "unknown_file", f"Файл пропущен: ожидаются {', '.join(_SPEC_BY_FILENAME)}", file=Path(name).name
+                )
+            )
             continue
         if spec.kind in contents:
             errors.append(ImportIssue("duplicate_file", "Файл передан дважды", file=spec.filename))
@@ -608,6 +710,56 @@ def import_path(session: Session, raw_path: str, restrict_to_data_dir: bool = Tr
     return import_files(session, read_source(path), source=source)
 
 
+@dataclass(frozen=True)
+class ImportSource:
+    """Каталог с данными, который можно загрузить: экран показывает его вместо жёстких путей."""
+
+    path: str  # относительно корня проекта
+    shift_ids: list[str]
+    machine_ids: list[str]
+    has_cycles: bool
+
+
+def discover_sources(depth: int = 3) -> list[ImportSource]:
+    """Каталоги внутри DATA_DIR с shifts.csv — источник для выбора на экране импорта."""
+    root = get_settings().resolved_data_dir
+    if not root.is_dir():
+        return []
+    found: list[ImportSource] = []
+    for shifts_csv in sorted(root.rglob("shifts.csv")):
+        directory = shifts_csv.parent
+        try:
+            rel = directory.relative_to(PROJECT_ROOT)
+        except ValueError:
+            continue
+        if len(rel.parts) - 1 > depth:  # глубже — скорее всего бэкап, а не набор смены
+            continue
+        try:
+            rows = list(csv.DictReader(io.StringIO(shifts_csv.read_text(encoding="utf-8-sig"))))
+        except (OSError, UnicodeDecodeError, csv.Error):
+            continue
+        found.append(
+            ImportSource(
+                path=str(rel),
+                shift_ids=[r.get("shift_id", "") for r in rows if r.get("shift_id")],
+                machine_ids=sorted({r.get("machine_id", "") for r in rows if r.get("machine_id")}),
+                has_cycles=(directory / "cycles.csv").exists(),
+            )
+        )
+
+    # Эталонный набор — первым, затем по пути; одинаковые наборы смен показываем один раз
+    found.sort(key=lambda s: (0 if "seed" in Path(s.path).parts else 1, s.path))
+    unique: list[ImportSource] = []
+    seen: set[tuple[tuple[str, ...], tuple[str, ...]]] = set()
+    for source in found:
+        key = (tuple(source.shift_ids), tuple(source.machine_ids))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(source)
+    return unique
+
+
 # --- CLI ----------------------------------------------------------------------------------------
 
 
@@ -650,8 +802,10 @@ def main(argv: list[str] | None = None) -> int:
                 _print_result(result)
                 if not args.no_classify:
                     stats = classify_shift_keys(session, result.shift_keys)
-                    print(f"Классификация остановок: всего {stats.stops_total}, новых {stats.classified} "
-                          f"(llm {stats.by_source['llm']}, правила {stats.by_source['rules']}), из кеша {stats.cached}")
+                    print(
+                        f"Классификация остановок: всего {stats.stops_total}, новых {stats.classified} "
+                        f"(llm {stats.by_source['llm']}, правила {stats.by_source['rules']}), из кеша {stats.cached}"
+                    )
             except ImportValidationError as exc:
                 exit_code = 1
                 print(f"{raw}: {exc}", file=sys.stderr)

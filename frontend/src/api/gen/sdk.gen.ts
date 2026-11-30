@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ClassifyStopData, ClassifyStopErrors, ClassifyStopResponses, DecideStopData, DecideStopErrors, DecideStopResponses, GetHealthData, GetHealthResponses, GetMachineAnalyticsData, GetMachineAnalyticsResponses, GetShiftSummaryData, GetShiftSummaryErrors, GetShiftSummaryResponses, GetShiftTimelineData, GetShiftTimelineErrors, GetShiftTimelineResponses, GetSlowCyclesData, GetSlowCyclesErrors, GetSlowCyclesResponses, GetStopData, GetStopErrors, GetStopResponses, ImportDataData, ImportDataErrors, ImportDataResponses, ListShiftsData, ListShiftsErrors, ListShiftsResponses, ListShiftStopsData, ListShiftStopsErrors, ListShiftStopsResponses, PostEventData, PostEventErrors, PostEventResponses, ResetShiftData, ResetShiftErrors, ResetShiftResponses } from './types.gen';
+import type { ClassifyStopData, ClassifyStopErrors, ClassifyStopResponses, DecideStopData, DecideStopErrors, DecideStopResponses, GetHealthData, GetHealthResponses, GetMachineAnalyticsData, GetMachineAnalyticsResponses, GetShiftSummaryData, GetShiftSummaryErrors, GetShiftSummaryResponses, GetShiftTimelineData, GetShiftTimelineErrors, GetShiftTimelineResponses, GetSlowCyclesData, GetSlowCyclesErrors, GetSlowCyclesResponses, GetStopData, GetStopErrors, GetStopResponses, ImportDataData, ImportDataErrors, ImportDataResponses, ListImportSourcesData, ListImportSourcesResponses, ListShiftsData, ListShiftsErrors, ListShiftsResponses, ListShiftStopsData, ListShiftStopsErrors, ListShiftStopsResponses, PostEventData, PostEventErrors, PostEventResponses, ResetShiftData, ResetShiftErrors, ResetShiftResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -53,6 +53,13 @@ export const importData = <ThrowOnError extends boolean = false>(options: Option
         ...options.headers
     }
 });
+
+/**
+ * Наборы CSV, доступные для загрузки
+ *
+ * Сканирует DATA_DIR. Экран импорта показывает этот список вместо жёстко заданных путей.
+ */
+export const listImportSources = <ThrowOnError extends boolean = false>(options?: Options<ListImportSourcesData, ThrowOnError>): RequestResult<ListImportSourcesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListImportSourcesResponses, unknown, ThrowOnError>({ url: '/api/import/sources', ...options });
 
 /**
  * Список смен
