@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   API_BASE,
   fetchShifts,
@@ -12,33 +12,27 @@ import { ReasonsPanel } from './components/ReasonsPanel'
 import { Timeline } from './components/Timeline'
 import { StopsPanel } from './components/StopsPanel'
 import { StopDrawer } from './components/StopDrawer'
-import type { MachineState } from './components/MachineScene'
-import { IconAlert, IconCheck, IconInfo, IconRefresh, IconX } from './components/icons'
+import { ImportDialog } from './components/ImportDialog'
+import { IconAlert, IconCheck, IconInfo, IconRefresh, IconUpload, IconX } from './components/icons'
 import { useShiftFeed } from './hooks/useShiftFeed'
 import { categoryLabel } from './categories'
-import { fmtDuration, fmtInt, fmtNum, fmtPct, fmtTime, stateLabel } from './format'
+import { fmtInt, fmtPct, fmtTime } from './format'
 
 const initialShift = new URLSearchParams(window.location.search).get('shift')
-const MachineScene = lazy(() =>
-  import('./components/MachineScene').then((module) => ({ default: module.MachineScene })),
-)
 
-function EmptyShifts() {
+function EmptyShifts({ onImport }: { onImport: () => void }) {
   return (
     <section className="state-card">
       <span className="eyebrow">Нет данных</span>
       <h2>Смены ещё не загружены</h2>
       <p>
-        Загрузите сменное задание и журналы через импорт CSV. После этого экран смены появится
-        здесь, а причины остановок разметит ИИ.
+        Загрузите сменное задание и журналы из папки с CSV. После этого экран смены появится здесь,
+        а причины остановок разметит ИИ.
       </p>
-      <pre>
-        <code>
-          curl -X POST {API_BASE}/api/import \{'\n'}
-          {'  '}-H "Content-Type: application/json" \{'\n'}
-          {'  '}-d {'\'{"path": "data/basic/S01"}\''}
-        </code>
-      </pre>
+      <button type="button" className="primary-button" onClick={onImport}>
+        <IconUpload size={16} />
+        Загрузить CSV
+      </button>
       <span className="empty-hint">
         <IconInfo size={14} />
         Бэкенд OEE: {API_BASE}
@@ -55,6 +49,7 @@ function App() {
   const [shiftId, setShiftId] = useState<string | null>(initialShift)
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
 
   const feed = useShiftFeed(shiftId)
   const { data, live, feedStatus, loading, refreshing, error, reasonVersion, refresh, applyDecision } =
@@ -112,6 +107,19 @@ function App() {
     setSelectedStopId(null)
   }
 
+  const handleImported = useCallback((importedShifts: string[]) => {
+    setShiftsNonce((value) => value + 1)
+    if (importedShifts.length > 0) {
+      setShiftId(importedShifts[0])
+      setSelectedStopId(null)
+    }
+    setToast(
+      importedShifts.length === 1
+        ? `Смена ${importedShifts[0]} загружена. Причины остановок размечены.`
+        : `Загружено смен: ${importedShifts.length}. Причины остановок размечены.`,
+    )
+  }, [])
+
   const handleDecided = useCallback(
     (response: DecisionResponse) => {
       applyDecision(response)
@@ -125,32 +133,6 @@ function App() {
     [applyDecision],
   )
 
-  const selectedStop = data?.stops.find((stop) => stop.record_id === selectedStopId) ?? null
-  const completed = data?.summary.good !== null && data?.summary.good !== undefined
-  const sceneState: MachineState = selectedStopId
-    ? 'STOP'
-    : ((live?.current_state as MachineState | null) ?? (completed ? 'END' : 'IDLE'))
-  const sceneStateLabel = selectedStopId
-    ? 'Разбор остановки'
-    : sceneState === 'END'
-      ? 'Смена закрыта'
-      : sceneState === 'IDLE'
-        ? 'Ожидание событий'
-        : stateLabel(sceneState)
-  const sceneDuration = selectedStop
-    ? selectedStop.end
-      ? selectedStop.duration_min
-      : live?.as_of
-        ? (new Date(live.as_of).getTime() - new Date(selectedStop.start).getTime()) / 60000
-        : selectedStop.duration_min
-    : live?.current_state_since && live?.as_of
-      ? (new Date(live.as_of).getTime() - new Date(live.current_state_since).getTime()) / 60000
-      : null
-  const produced = live?.produced ?? data?.summary.produced ?? 0
-  const plan = data?.summary.target_good ?? 0
-  const good = data?.summary.good ?? produced
-  const planProgress = plan > 0 ? Math.min(100, (good / plan) * 100) : 0
-
   const hasNotices = Boolean(
     data &&
       (!data.summary.data_complete ||
@@ -159,16 +141,9 @@ function App() {
   )
 
   return (
-    <div className="cockpit-shell">
-      <div className="ambient" aria-hidden="true">
-        <span className="ambient-glow glow-one" />
-        <span className="ambient-glow glow-two" />
-        <span className="ambient-grid" />
-        <span className="ambient-noise" />
-      </div>
-
-      <div className={`cockpit ${hasNotices ? 'has-notices' : ''}`}>
-        <header className="hud-top">
+    <div className="app-shell">
+      <div className="app">
+        <header className="app-header">
           <TopBar
             shifts={shifts}
             shiftId={shiftId}
@@ -178,6 +153,7 @@ function App() {
             feedStatus={feedStatus}
             refreshing={refreshing}
             onRefresh={refresh}
+            onImport={() => setImportOpen(true)}
           />
         </header>
 
@@ -212,7 +188,7 @@ function App() {
           </main>
         ) : shifts.length === 0 ? (
           <main className="state-stage">
-            <EmptyShifts />
+            <EmptyShifts onImport={() => setImportOpen(true)} />
           </main>
         ) : loading && !data ? (
           <main className="state-stage">
@@ -236,32 +212,25 @@ function App() {
             </section>
           </main>
         ) : data ? (
-          <>
-            <Timeline
-              timeline={data.timeline}
-              stops={data.stops}
-              summary={data.summary}
-              live={live}
-              selectedStopId={selectedStopId}
-              onSelectStop={setSelectedStopId}
-            />
+          <main className="dashboard">
+            <KpiStrip summary={data.summary} live={live} />
 
             {hasNotices && (
-              <div className="hud-notices">
+              <div className="notices">
                 {!data.summary.data_complete && (
                   <div className="notice is-warning">
-                    <IconAlert size={14} />
+                    <IconAlert size={15} />
                     <span>
                       Неполные данные: покрытие{' '}
                       <strong>{fmtPct(data.summary.coverage_pct)}</strong>, нет связи{' '}
-                      <strong>{fmtNum(data.summary.no_signal_min)} мин</strong>. Доступность и
+                      <strong>{fmtInt(Math.round(data.summary.no_signal_min))} мин</strong>. Доступность и
                       производительность — по наблюдаемой части.
                     </span>
                   </div>
                 )}
                 {data.summary.cycles_match_quality === false && (
                   <div className="notice">
-                    <IconInfo size={14} />
+                    <IconInfo size={15} />
                     <span>
                       Циклы ({fmtInt(data.summary.cycles_produced ?? 0)}) не совпадают со сводкой
                       ОТК ({fmtInt(data.summary.produced)}). Проверьте журнал циклов.
@@ -270,7 +239,7 @@ function App() {
                 )}
                 {error && (
                   <div className="notice">
-                    <IconAlert size={14} />
+                    <IconAlert size={15} />
                     <span>Не удалось обновить: {error}. Показаны последние данные.</span>
                     <button type="button" className="notice-action" onClick={refresh}>
                       Обновить
@@ -280,14 +249,40 @@ function App() {
               </div>
             )}
 
-            <main className="hud-main">
-              <aside className="hud-left">
-                <OeePanel summary={data.summary} live={live} />
+            <Timeline
+              timeline={data.timeline}
+              stops={data.stops}
+              summary={data.summary}
+              live={live}
+              selectedStopId={selectedStopId}
+              onSelectStop={setSelectedStopId}
+            />
+
+            <div className="dashboard-grid">
+              <div className="dashboard-main">
+                <OeePanel summary={data.summary} live={live} slowCycles={data.slowCycles} />
+                <ReasonsPanel
+                  summary={data.summary}
+                  live={live}
+                  stops={data.stops}
+                  reasonVersion={reasonVersion}
+                />
+              </div>
+
+              <aside className="dashboard-side">
+                <StopsPanel
+                  stops={data.stops}
+                  live={live}
+                  started={data.timeline.intervals.length > 0}
+                  selectedStopId={selectedStopId}
+                  onSelect={setSelectedStopId}
+                />
+
                 <section className="panel shift-meta-panel">
                   <div className="panel-head">
                     <div>
                       <span className="eyebrow">Контекст</span>
-                      <h2>Смена {data.summary.shift_id}</h2>
+                      <h2>Параметры смены</h2>
                     </div>
                     <span className="panel-badge">{data.summary.machine_id}</span>
                   </div>
@@ -319,86 +314,14 @@ function App() {
                   </div>
                 </section>
               </aside>
-
-              <section className="scene-viewport" aria-label="3D-модель термопластавтомата">
-                <Suspense
-                  fallback={
-                    <div className="scene-loader">
-                      <span className="boot-ring" />
-                      <span>Инициализация 3D-модели…</span>
-                    </div>
-                  }
-                >
-                  <MachineScene state={sceneState} />
-                </Suspense>
-                <div className="scene-overlay" aria-hidden="true">
-                  <div className="scene-topline">
-                    <span className="scene-kicker">Machine view</span>
-                    <span className="scene-machine">
-                      {data.summary.machine_id} · {data.summary.product}
-                    </span>
-                  </div>
-
-                  <div className={`scene-state state-${sceneState.toLowerCase()}`}>
-                    <span className="scene-state-dot" />
-                    <span>{sceneStateLabel}</span>
-                    {sceneDuration !== null && <small>{fmtDuration(sceneDuration)}</small>}
-                  </div>
-
-                  <div className="scene-callout callout-cycle">
-                    <span>Цикл</span>
-                    <strong>{fmtNum(data.summary.inputs.ideal_cycle_s?.value ?? null, 0)} с</strong>
-                  </div>
-                  <div className="scene-callout callout-cavities">
-                    <span>Гнёзда</span>
-                    <strong>{fmtInt(data.summary.inputs.active_cavities?.value ?? null)}</strong>
-                  </div>
-                  <div className="scene-callout callout-produced">
-                    <span>Выпуск</span>
-                    <strong>{fmtInt(produced)}</strong>
-                  </div>
-
-                  <div className="scene-progress">
-                    <div className="scene-progress-head">
-                      <span>План смены</span>
-                      <strong>
-                        {fmtInt(good)} / {fmtInt(plan)}
-                      </strong>
-                    </div>
-                    <div className="scene-progress-bar">
-                      <span style={{ width: `${planProgress}%` }} />
-                    </div>
-                    <span className="scene-progress-foot">{fmtPct(planProgress)} плана</span>
-                  </div>
-
-                  <div className="scene-watermark">
-                    <span>TPA</span>
-                    <strong>{data.summary.shift_id}</strong>
-                  </div>
-                </div>
-              </section>
-
-              <aside className="hud-right">
-                <StopsPanel
-                  stops={data.stops}
-                  live={live}
-                  started={data.timeline.intervals.length > 0}
-                  selectedStopId={selectedStopId}
-                  onSelect={setSelectedStopId}
-                />
-                <ReasonsPanel
-                  summary={data.summary}
-                  live={live}
-                  stops={data.stops}
-                  reasonVersion={reasonVersion}
-                />
-              </aside>
-            </main>
-
-            <KpiStrip summary={data.summary} live={live} />
-          </>
+            </div>
+          </main>
         ) : null}
       </div>
+
+      {importOpen && (
+        <ImportDialog onClose={() => setImportOpen(false)} onImported={handleImported} />
+      )}
 
       {selectedStopId && (
         <StopDrawer

@@ -31,6 +31,9 @@ type Props = {
 
 type Action = 'confirm' | 'correct' | 'classify' | null
 
+const sourceLabel = (source: string): string =>
+  source === 'llm' ? 'LLM' : source === 'embeddings' ? 'эмбеддинги' : 'правила'
+
 export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [card, setCard] = useState<StopCard | null>(null)
@@ -335,9 +338,21 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                     Вывод ИИ
                   </span>
                   {card.ai && (
-                    <span className="ai-source">
-                      {card.ai.source === 'llm' ? 'LLM' : 'правила'}
-                    </span>
+                    <div className="ai-head-actions">
+                      <span className="ai-source">
+                        {sourceLabel(card.ai.source)}
+                      </span>
+                      <button
+                        type="button"
+                        className="ghost-button ai-rerun"
+                        onClick={runClassification}
+                        disabled={busy}
+                        title="Запустить модель заново на этих же записях"
+                      >
+                        <IconSparkles size={13} />
+                        {action === 'classify' ? 'Идёт…' : 'Пересчитать'}
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -381,8 +396,10 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                       </div>
                     )}
                     <span className="ai-meta">
-                      {card.ai.source === 'llm' ? card.ai.model ?? 'модель' : 'fallback без LLM'} ·{' '}
-                      {fmtDateTime(card.ai.classified_at)}
+                      {card.ai.source === 'rules'
+                        ? 'fallback без LLM'
+                        : card.ai.model ?? 'модель'}{' '}
+                      · {fmtDateTime(card.ai.classified_at)}
                     </span>
                   </>
                 ) : (

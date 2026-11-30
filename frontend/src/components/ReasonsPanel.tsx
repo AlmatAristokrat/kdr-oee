@@ -29,7 +29,7 @@ export function ReasonsPanel({ summary, live, stops, reasonVersion }: Props) {
             key: 'unclassified',
             label: 'Не классифицировано',
             minutes: unclassified,
-            color: '#5f676a',
+            color: '#6d766e',
             isOpen: false,
           },
         ]
@@ -40,7 +40,7 @@ export function ReasonsPanel({ summary, live, stops, reasonVersion }: Props) {
             key: 'open',
             label: 'Идёт остановка',
             minutes: openMinutes,
-            color: '#f2a42a',
+            color: '#b7791f',
             isOpen: true,
           },
         ]
@@ -65,7 +65,7 @@ export function ReasonsPanel({ summary, live, stops, reasonVersion }: Props) {
 
       <div className="reasons-total">
         <div>
-          <span className="reasons-total-value">{fmtNum(total)}</span>
+          <span className="reasons-total-value">{fmtNum(total, Number.isInteger(total) ? 0 : 1)}</span>
           <span className="reasons-total-unit">мин</span>
         </div>
         <span className="reasons-total-label">
@@ -118,7 +118,7 @@ export function ReasonsPanel({ summary, live, stops, reasonVersion }: Props) {
               />
               <span className="reason-name">{segment.label}</span>
               <span className="reason-minutes">
-                {fmtNum(segment.minutes)}
+                {fmtNum(segment.minutes, Number.isInteger(segment.minutes) ? 0 : 1)}
                 <small>мин</small>
               </span>
               <span className="reason-share">{fmtPct(share)}</span>

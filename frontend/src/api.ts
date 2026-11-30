@@ -114,7 +114,7 @@ export type AiResult = {
   evidence_ids: string[]
   needs_clarification: boolean
   clarification_question: string | null
-  source: 'llm' | 'rules'
+  source: 'llm' | 'embeddings' | 'rules'
   model: string | null
   classified_at: string
 }
@@ -158,6 +158,49 @@ export type DecisionResponse = {
   shift: ShiftReasons
 }
 
+export type ImportIssue = {
+  code: string
+  message: string
+  file: string | null
+  row: number | null
+  machine_id: string | null
+  shift_id: string | null
+}
+
+export type ImportResult = {
+  source: string
+  shifts: string[]
+  files: Record<string, { rows: number; inserted: number; updated: number }>
+  classification: {
+    stops_total: number
+    classified: number
+    cached: number
+    by_source: Record<string, number>
+  } | null
+  warnings: ImportIssue[]
+}
+
+export type SlowCycles = {
+  shift_id: string
+  ideal_cycle_s: number
+  ratio: number
+  threshold_s: number
+  cycles_total: number
+  slow_cycles_count: number
+  lost_seconds: number
+  lost_pieces_equiv: number
+  performance_loss_s: number | null
+  periods: {
+    from_cycle: number
+    to_cycle: number
+    start: string
+    end: string
+    cycles: number
+    avg_duration_s: number
+    lost_s: number
+  }[]
+}
+
 export type LiveMetrics = {
   machine_id: string
   shift_id: string
@@ -186,10 +229,12 @@ export type SocketMessage =
   | { type: 'snapshot'; live: LiveMetrics }
   | { type: 'event'; event: LiveEvent; live: LiveMetrics }
 
-const envBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
+const envBase = import.meta.env.VITE_API_URL as string | undefined
 const fallbackBase = `${window.location.protocol}//${window.location.hostname}:8000`
 
-export const API_BASE = envBase || fallbackBase
+// Пустая строка — тот же origin (nginx проксирует /api и /ws), undefined — локальная разработка.
+export const API_BASE =
+  envBase !== undefined ? envBase.replace(/\/$/, '') : fallbackBase
 
 export class ApiError extends Error {
   status: number
@@ -203,11 +248,12 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
+  const isFormData = init?.body instanceof FormData
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
       headers: {
-        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
         ...init?.headers,
       },
     })
@@ -239,6 +285,21 @@ export const fetchTimeline = (shiftId: string) =>
 
 export const fetchStops = (shiftId: string) =>
   request<StopListItem[]>(`/api/shifts/${encodeURIComponent(shiftId)}/stops`)
+
+export const fetchSlowCycles = (shiftId: string) =>
+  request<SlowCycles>(`/api/shifts/${encodeURIComponent(shiftId)}/slow-cycles`)
+
+export const importShift = (path: string) =>
+  request<ImportResult>('/api/import', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  })
+
+export const importFiles = (files: File[]) => {
+  const form = new FormData()
+  files.forEach((file) => form.append('files', file))
+  return request<ImportResult>('/api/import', { method: 'POST', body: form })
+}
 
 export const fetchStopCard = (recordId: string) =>
   request<StopCard>(`/api/stops/${encodeURIComponent(recordId)}`)

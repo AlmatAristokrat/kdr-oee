@@ -1,6 +1,6 @@
 import type { LiveMetrics, ShiftSummary, StopListItem, Timeline as TimelineData } from '../api'
 import { CATEGORY_COLORS, categoryLabel } from '../categories'
-import { fmtDuration, fmtNum, fmtTime, stateLabel } from '../format'
+import { fmtDuration, fmtInt, fmtTime, stateLabel } from '../format'
 import { IconActivity, IconClock } from './icons'
 
 type Props = {
@@ -79,13 +79,13 @@ export function Timeline({
         )}
         <div className="timeline-ribbon-stats">
           <span>
-            <IconActivity size={13} /> Работа <strong>{fmtNum(runMin)} мин</strong>
+            <IconActivity size={13} /> Работа <strong>{fmtInt(Math.round(runMin))} мин</strong>
           </span>
           <span className="is-stop">
-            <IconClock size={13} /> Простой <strong>{fmtNum(downtimeMin)} мин</strong>
+            <IconClock size={13} /> Простой <strong>{fmtInt(Math.round(downtimeMin))} мин</strong>
           </span>
           {noSignalMin > 0 && (
-            <span className="is-alert">Нет связи <strong>{fmtNum(noSignalMin)} мин</strong></span>
+            <span className="is-alert">Нет связи <strong>{fmtInt(Math.round(noSignalMin))} мин</strong></span>
           )}
         </div>
       </div>

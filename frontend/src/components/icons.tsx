@@ -108,11 +108,11 @@ export const IconWifi = (p: IconProps) => (
   </Svg>
 )
 
-export const IconGauge = (p: IconProps) => (
+export const IconUpload = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M4.6 18.4a9 9 0 1 1 14.8 0" />
-    <path d="m12 14 4-4" />
-    <path d="M12 20h.01" />
+    <path d="M12 16V4" />
+    <path d="m7 9 5-5 5 5" />
+    <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
   </Svg>
 )
 

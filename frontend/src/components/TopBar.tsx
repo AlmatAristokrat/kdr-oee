@@ -7,7 +7,7 @@ import {
   fmtWeekday,
   stateLabel,
 } from '../format'
-import { IconChevronDown, IconClock, IconRefresh, IconWifi } from './icons'
+import { IconChevronDown, IconClock, IconRefresh, IconUpload, IconWifi } from './icons'
 
 type Props = {
   shifts: ShiftListItem[]
@@ -18,6 +18,7 @@ type Props = {
   feedStatus: FeedStatus
   refreshing: boolean
   onRefresh: () => void
+  onImport: () => void
 }
 
 const feedCopy: Record<FeedStatus, string> = {
@@ -36,6 +37,7 @@ export function TopBar({
   feedStatus,
   refreshing,
   onRefresh,
+  onImport,
 }: Props) {
   const currentState = live?.current_state ?? null
   const since = live?.current_state_since
@@ -125,6 +127,16 @@ export function TopBar({
             )}
           </span>
         )}
+
+        <button
+          type="button"
+          className="ghost-button topbar-import"
+          onClick={onImport}
+          title="Загрузить CSV смены"
+        >
+          <IconUpload size={15} />
+          <span>Импорт</span>
+        </button>
 
         <button
           type="button"

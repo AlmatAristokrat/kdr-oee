@@ -58,7 +58,7 @@ export function StopsPanel({ stops, live, started, selectedStopId, onSelect }: P
 
         {stops.map((stop) => {
           const category = stop.final_category
-          const color = category ? CATEGORY_COLORS[category] : '#f2a42a'
+          const color = category ? CATEGORY_COLORS[category] : '#b7791f'
           const isOpen = stop.end === null
           const aiDiffers =
             stop.ai_category && stop.final_category && stop.ai_category !== stop.final_category

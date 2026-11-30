@@ -1,10 +1,10 @@
 import type { StopCategory } from './api'
 
 export const CATEGORY_COLORS: Record<StopCategory, string> = {
-  поломка: '#ff6b45',
-  переналадка: '#f2b24a',
-  'ожидание сырья': '#78c7b0',
-  иное: '#869a8f',
+  поломка: '#b4451f',
+  переналадка: '#8a5b06',
+  'ожидание сырья': '#2c6b77',
+  иное: '#6d766e',
 }
 
 export const CATEGORY_HINTS: Record<StopCategory, string> = {

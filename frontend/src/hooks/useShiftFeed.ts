@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  fetchSlowCycles,
   fetchStops,
   fetchSummary,
   fetchTimeline,
@@ -7,6 +8,7 @@ import {
   type DecisionResponse,
   type LiveMetrics,
   type ShiftSummary,
+  type SlowCycles,
   type SocketMessage,
   type StopListItem,
   type Timeline,
@@ -18,6 +20,7 @@ type ShiftData = {
   summary: ShiftSummary
   timeline: Timeline
   stops: StopListItem[]
+  slowCycles: SlowCycles | null
 }
 
 export function useShiftFeed(shiftId: string | null) {
@@ -40,13 +43,14 @@ export function useShiftFeed(shiftId: string | null) {
         else setLoading(true)
       }
       try {
-        const [summary, timeline, stops] = await Promise.all([
+        const [summary, timeline, stops, slowCycles] = await Promise.all([
           fetchSummary(shiftId),
           fetchTimeline(shiftId),
           fetchStops(shiftId),
+          fetchSlowCycles(shiftId).catch(() => null),
         ])
         if (gen !== generation.current) return
-        setData({ summary, timeline, stops })
+        setData({ summary, timeline, stops, slowCycles })
         setError(null)
       } catch (err) {
         if (gen !== generation.current) return

@@ -1,87 +1,30 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import type { LiveMetrics, ShiftSummary } from '../api'
-import { fmtInt, fmtNum, fmtPct } from '../format'
+import { useEffect, useRef, useState } from 'react'
+import type { LiveMetrics, ShiftSummary, SlowCycles } from '../api'
+import { fmtInt, fmtNum, fmtPct, fmtTime, plural } from '../format'
 import { IconArrowRight, IconInfo, IconX } from './icons'
 
 type PanelProps = {
   summary: ShiftSummary
   live: LiveMetrics | null
-}
-
-const polar = (cx: number, cy: number, radius: number, angle: number) => {
-  const radians = ((angle - 90) * Math.PI) / 180
-  return {
-    x: cx + radius * Math.cos(radians),
-    y: cy + radius * Math.sin(radians),
-  }
-}
-
-const arc = (cx: number, cy: number, radius: number, start: number, end: number) => {
-  const from = polar(cx, cy, radius, start)
-  const to = polar(cx, cy, radius, end)
-  const largeArc = end - start <= 180 ? 0 : 1
-  return `M ${from.x} ${from.y} A ${radius} ${radius} 0 ${largeArc} 1 ${to.x} ${to.y}`
+  slowCycles: SlowCycles | null
 }
 
 function Gauge({ value, plannedMin }: { value: number | null; plannedMin: number }) {
-  const gradientId = useId()
-  const glowId = useId()
   const pct = value === null ? 0 : Math.max(0, Math.min(100, value))
-  const ticks = Array.from({ length: 21 }, (_, index) => {
-    const angle = -130 + (index / 20) * 260
-    const outer = polar(110, 110, 101, angle)
-    const inner = polar(110, 110, 96, angle)
-    return { angle, outer, inner, active: value !== null && (index / 20) * 100 <= pct + 0.001 }
-  })
 
   return (
     <div className="gauge-wrap">
-      <div className="gauge-halo" aria-hidden="true" />
-      <svg className="gauge" viewBox="0 0 220 220" role="img" aria-label={`OEE ${fmtPct(value)}`}>
-        <defs>
-          <linearGradient id={gradientId} x1="20" y1="190" x2="200" y2="30" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#1f5a3d" />
-            <stop offset="46%" stopColor="#4fae6d" />
-            <stop offset="100%" stopColor="#8ee75a" />
-          </linearGradient>
-          <filter id={glowId} x="-40%" y="-40%" width="180%" height="180%">
-            <feGaussianBlur stdDeviation="5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-
-        {ticks.map((tick) => (
-          <line
-            key={tick.angle}
-            x1={tick.inner.x}
-            y1={tick.inner.y}
-            x2={tick.outer.x}
-            y2={tick.outer.y}
-            className={tick.active ? 'gauge-tick is-active' : 'gauge-tick'}
-          />
-        ))}
-
-        <path d={arc(110, 110, 86, -130, 130)} className="gauge-track" pathLength={100} />
+      <svg className="gauge" viewBox="0 0 200 200" role="img" aria-label={`OEE ${fmtPct(value)}`}>
+        <circle cx="100" cy="100" r="82" className="gauge-track" pathLength={100} />
         {value !== null && pct > 0 && (
-          <path
-            d={arc(110, 110, 86, -130, 130)}
+          <circle
+            cx="100"
+            cy="100"
+            r="82"
             className="gauge-value"
             pathLength={100}
-            stroke={`url(#${gradientId})`}
-            filter={`url(#${glowId})`}
             strokeDasharray={`${pct} 100`}
-          />
-        )}
-        <path d={arc(110, 110, 71, -130, 130)} className="gauge-inner-track" pathLength={100} />
-        {value !== null && pct > 0 && (
-          <path
-            d={arc(110, 110, 71, -130, 130)}
-            className="gauge-inner-value"
-            pathLength={100}
-            strokeDasharray={`${pct} 100`}
+            transform="rotate(-90 100 100)"
           />
         )}
       </svg>
@@ -101,7 +44,7 @@ function Gauge({ value, plannedMin }: { value: number | null; plannedMin: number
         </span>
         <span className="gauge-bottom-divider" />
         <span>
-          <strong>{fmtNum(plannedMin)}</strong> мин плановых
+          <strong>{fmtInt(plannedMin)}</strong> мин плановых
         </span>
       </div>
     </div>
@@ -191,7 +134,7 @@ function CalculationDialog({
   )
 }
 
-export function OeePanel({ summary, live }: PanelProps) {
+export function OeePanel({ summary, live, slowCycles }: PanelProps) {
   const [calcOpen, setCalcOpen] = useState(false)
   const liveActive = live !== null && (live.current_state !== null || summary.good === null)
   const runMin = live?.run_min ?? summary.run_min
@@ -210,10 +153,10 @@ export function OeePanel({ summary, live }: PanelProps) {
       label: 'Доступность',
       value: liveActive ? liveAvailability : summary.availability_pct,
       formula: liveActive
-        ? `${fmtNum(runMin)} / ${fmtNum(runMin + downtimeMin)} мин`
-        : `${fmtNum(summary.run_min)} / ${fmtNum(summary.observed_planned_min)} мин`,
+        ? `${fmtInt(Math.round(runMin))} / ${fmtInt(Math.round(runMin + downtimeMin))} мин`
+        : `${fmtInt(Math.round(summary.run_min))} / ${fmtInt(Math.round(summary.observed_planned_min))} мин`,
       hint: liveActive ? 'время работы / наблюдаемое' : 'время работы / плановое',
-      color: '#78c7b0',
+      color: '#1c6b47',
     },
     {
       key: 'performance',
@@ -223,7 +166,7 @@ export function OeePanel({ summary, live }: PanelProps) {
         summary.inputs.run_time_s?.value ?? null,
       )} с`,
       hint: 'идеальное время / время работы',
-      color: '#f2b24a',
+      color: '#1c6b47',
     },
     {
       key: 'quality',
@@ -231,7 +174,7 @@ export function OeePanel({ summary, live }: PanelProps) {
       value: summary.quality_pct,
       formula: `${fmtInt(summary.good)} / ${fmtInt(summary.produced)} шт`,
       hint: 'годные / выпуск',
-      color: '#8ee75a',
+      color: '#1c6b47',
     },
   ]
 
@@ -267,11 +210,11 @@ export function OeePanel({ summary, live }: PanelProps) {
           <div className="oee-summary-strip">
             <div>
               <span>Работа</span>
-              <strong>{fmtNum(runMin)} мин</strong>
+              <strong>{fmtInt(Math.round(runMin))} мин</strong>
             </div>
             <div>
               <span>Простой</span>
-              <strong className="text-rust">{fmtNum(downtimeMin)} мин</strong>
+              <strong className="text-rust">{fmtInt(Math.round(downtimeMin))} мин</strong>
             </div>
             <div>
               <span>Остановки</span>
@@ -304,6 +247,41 @@ export function OeePanel({ summary, live }: PanelProps) {
               </div>
             ))}
           </div>
+
+          {slowCycles && slowCycles.slow_cycles_count > 0 && (
+            <details className="slow-cycles">
+              <summary>
+                <span className="slow-cycles-title">Замедленные циклы</span>
+                <span className="slow-cycles-figures">
+                  {fmtInt(slowCycles.slow_cycles_count)} из {fmtInt(slowCycles.cycles_total)}{' '}
+                  {plural(slowCycles.cycles_total, 'цикл', 'цикла', 'циклов')}
+                  <span className="slow-cycles-dot" />
+                  −{fmtNum(slowCycles.lost_seconds / 60, 1)} мин
+                  <span className="slow-cycles-dot" />≈
+                  {fmtInt(Math.round(slowCycles.lost_pieces_equiv))} шт
+                </span>
+              </summary>
+              <p>
+                Цикл медленнее порога {fmtNum(slowCycles.threshold_s, 0)} с (идеальный{' '}
+                {fmtNum(slowCycles.ideal_cycle_s, 0)} с × {fmtNum(slowCycles.ratio, 1)}). Это
+                объясняет потерю производительности.
+              </p>
+              <ul>
+                {slowCycles.periods.map((period) => (
+                  <li key={`${period.from_cycle}-${period.to_cycle}`}>
+                    <span className="mono">
+                      {fmtTime(period.start)}–{fmtTime(period.end)}
+                    </span>
+                    <span>
+                      циклы {period.from_cycle}–{period.to_cycle} · {period.cycles}{' '}
+                      {plural(period.cycles, 'цикл', 'цикла', 'циклов')} · средний{' '}
+                      {fmtNum(period.avg_duration_s, 1)} с
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           <div className="oee-footnote">
             <IconInfo size={14} />
