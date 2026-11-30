@@ -1992,7 +1992,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           }
         },
         "summary": "Принять событие от эмулятора / системы сбора данных",
@@ -2794,7 +2794,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Unprocessable Entity"
           }
         },
         "summary": "Решение мастера по категории",

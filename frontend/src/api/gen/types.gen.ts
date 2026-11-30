@@ -1121,7 +1121,7 @@ export type PostEventErrors = {
      */
     404: ErrorResponse;
     /**
-     * Unprocessable Content
+     * Unprocessable Entity
      */
     422: ErrorResponse;
 };
@@ -1577,7 +1577,7 @@ export type DecideStopErrors = {
      */
     404: ErrorResponse;
     /**
-     * Unprocessable Content
+     * Unprocessable Entity
      */
     422: ErrorResponse;
 };
