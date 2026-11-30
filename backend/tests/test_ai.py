@@ -5,15 +5,15 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
 from app import models
 from app.ai.classifier import classify_stop
 from app.ai.fallback_rules import classify_by_rules
 from app.ai.types import MessageInfo, NoteInfo, StopContext
 from app.config import Settings
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
-
 from tests.conftest import S01_DIR, read_s01
 
 TZ = timezone(timedelta(hours=5))

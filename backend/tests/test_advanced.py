@@ -1,12 +1,12 @@
 """Расширения: неполная смена (NO_SIGNAL), сравнение станков, замедленные циклы, автоимпорт, весь advanced."""
 
 import pytest
-from app.config import PROJECT_ROOT
-from app.importer import import_path
-from app.stop_service import classify_shift_keys
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.config import PROJECT_ROOT
+from app.importer import import_path
+from app.stop_service import classify_shift_keys
 from tests.conftest import FIXTURES_DIR, S01_DIR
 
 S10_DIR = FIXTURES_DIR / "S10"

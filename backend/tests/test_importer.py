@@ -3,12 +3,12 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from app import models
-from app.importer import ImportValidationError, import_files, import_path
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import models
+from app.importer import ImportValidationError, import_files, import_path
 from tests.conftest import S01_DIR, read_s01
 
 EXPECTED_ROWS = {"shifts": 1, "planned_breaks": 1, "states": 7, "messages": 2, "notes": 2, "quality": 1, "cycles": 720}

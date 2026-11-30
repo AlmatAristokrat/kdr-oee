@@ -9,13 +9,13 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
-from app import models
-from app.ai.prompts import PROMPT_VERSION
-from app.stop_service import classify_contexts, stop_context
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import models
+from app.ai.prompts import PROMPT_VERSION
+from app.stop_service import classify_contexts, stop_context
 from tests.conftest import S01_DIR
 
 TZ = timezone(timedelta(hours=5))

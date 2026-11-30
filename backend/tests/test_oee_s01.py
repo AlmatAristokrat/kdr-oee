@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from app import models
-from app.matching import match_stops
-from app.oee import ShiftInput, StateSpan, compute_oee, minutes_by_reason
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app import models
+from app.matching import match_stops
+from app.oee import ShiftInput, StateSpan, compute_oee, minutes_by_reason
 from tests.conftest import S01_DIR
 
 TZ = timezone(timedelta(hours=5))

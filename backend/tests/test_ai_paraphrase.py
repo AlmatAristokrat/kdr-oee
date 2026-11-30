@@ -9,6 +9,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+
 from app.ai.fallback_rules import assess, classify_by_rules, classify_text
 from app.ai.types import MessageInfo, NoteInfo, StopContext
 
