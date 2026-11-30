@@ -72,6 +72,31 @@ tasks:
     cmds:
       - '{{.PY}} -m pytest -m llm'
 
+  migrate:
+    desc: Применить миграции схемы (Alembic)
+    dir: backend
+    cmds:
+      - '{{.PY}} -m app.cli.migrate upgrade'
+
+  migrate-check:
+    desc: Проверить, что модели и миграции не разошлись
+    dir: backend
+    cmds:
+      - '{{.PY}} -m app.cli.migrate check'
+
+  schema-check:
+    desc: Миграции применяются, модели им соответствуют
+    dir: backend
+    cmds:
+      - '{{.PY}} -m app.cli.migrate upgrade'
+      - '{{.PY}} -m app.cli.migrate check'
+
+  db-reset:
+    desc: Удалить локальную SQLite-базу (схема и данные создадутся заново)
+    cmds:
+      - rm -f oee.db oee.db-wal oee.db-shm
+      - 'echo "Удалено: oee.db"'
+
   lint:
     desc: ruff + oxlint + tsc
     cmds:
@@ -108,11 +133,12 @@ tasks:
       - npm --prefix frontend run build
 
   check:
-    desc: Приёмка волны — тесты, линтеры, генерация, сборка
+    desc: Приёмка волны — тесты, линтеры, генерация, схема, сборка
     cmds:
       - task: lint
       - task: test
       - task: gen-check
+      - task: schema-check
       - task: build
 
   docker-up:

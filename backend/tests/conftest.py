@@ -8,15 +8,18 @@ from pathlib import Path
 # Переменные окружения должны быть заданы до первого импорта app.* (engine создаётся при импорте)
 _TMP_DIR = Path(tempfile.mkdtemp(prefix="oee-tests-"))
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
-os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DIR / 'test.db'}"
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{_TMP_DIR / 'test.db'}")
 os.environ["DATA_DIR"] = str(FIXTURES_DIR)
 os.environ["LLM_PROVIDER"] = "none"
 os.environ["AUTO_IMPORT_ON_START"] = "false"
+# Схема в тестах — через create_all: быстро и не требует ревизий на каждый тест
+os.environ["AUTO_MIGRATE"] = "false"
 
 import pytest  # noqa: E402
-from app.db import Base, SessionLocal, engine, init_db  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
+
+from app.db import Base, SessionLocal, engine, init_db  # noqa: E402
 
 S01_DIR = FIXTURES_DIR / "S01"
 

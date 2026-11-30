@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app import __version__, models
 from app.api import analytics, events, health, imports, shifts, stops
+from app.cli.migrate import upgrade_head
 from app.config import get_settings
 from app.db import SessionLocal, init_db
 from app.events import EventError
@@ -44,7 +45,11 @@ def _auto_import() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    init_db()
+    if settings.auto_migrate:
+        # Схема — из миграций: одинаково на SQLite и PostgreSQL (см. docs/adr/0001)
+        upgrade_head()
+    else:
+        init_db()
     if settings.auto_import_on_start:
         _auto_import()
     yield

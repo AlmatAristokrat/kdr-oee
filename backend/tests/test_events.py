@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-from app.db import engine, make_engine
-from app.emulator import build_events, prepare, run
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from app.db import engine, make_engine
+from app.emulator import build_events, prepare, run
 from tests.conftest import S01_DIR
 
 STATE_BASE = {"machine_id": "TPA-01", "shift_id": "S01"}
@@ -154,7 +154,11 @@ def test_out_of_order_state_conflicts(client: TestClient) -> None:
 
 def test_sqlite_pragmas_for_concurrent_writers(tmp_path: Path) -> None:
     """SQLite в режиме WAL и с busy_timeout: живой поток событий не ловит database is locked."""
-    for target in (engine, make_engine(f"sqlite:///{tmp_path / 'wal.db'}")):
+    fresh = make_engine(f"sqlite:///{tmp_path / 'wal.db'}")
+    pragmas = [fresh]
+    if engine.dialect.name == "sqlite":  # в CI второй режим — PostgreSQL, у него нет PRAGMA
+        pragmas.insert(0, engine)
+    for target in pragmas:
         with target.connect() as conn:
             assert conn.execute(text("PRAGMA journal_mode")).scalar() == "wal"
             assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 5000
