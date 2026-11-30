@@ -1122,12 +1122,22 @@ export type GetMachineAnalyticsResponse = GetMachineAnalyticsResponses[keyof Get
 
 export type PostEventData = {
     body: EventIn;
+    headers?: {
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+    };
     path?: never;
     query?: never;
     url: '/api/events';
 };
 
 export type PostEventErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
     /**
      * Not Found
      */
@@ -1185,6 +1195,12 @@ export type ImportDataData = {
          */
         path: string;
     };
+    headers?: {
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+    };
     path?: never;
     query?: {
         /**
@@ -1203,9 +1219,17 @@ export type ImportDataErrors = {
      */
     400: ErrorResponse;
     /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
      * Not Found
      */
     404: ErrorResponse;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorResponse;
     /**
      * Unsupported Media Type
      */
@@ -1245,6 +1269,53 @@ export type ListImportSourcesResponses = {
 
 export type ListImportSourcesResponse = ListImportSourcesResponses[keyof ListImportSourcesResponses];
 
+export type GetLiveData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/live';
+};
+
+export type GetLiveResponses = {
+    /**
+     * Response Getlive
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetLiveResponse = GetLiveResponses[keyof GetLiveResponses];
+
+export type GetReadyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/ready';
+};
+
+export type GetReadyErrors = {
+    /**
+     * БД недоступна или миграции не на head
+     */
+    503: unknown;
+};
+
+export type GetReadyResponses = {
+    /**
+     * Response Getready
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetReadyResponse = GetReadyResponses[keyof GetReadyResponses];
+
 export type ListShiftsData = {
     body?: never;
     path?: never;
@@ -1281,6 +1352,12 @@ export type ListShiftsResponse = ListShiftsResponses[keyof ListShiftsResponses];
 
 export type ResetShiftData = {
     body?: never;
+    headers?: {
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+    };
     path: {
         /**
          * Shift Id
@@ -1297,6 +1374,10 @@ export type ResetShiftData = {
 };
 
 export type ResetShiftErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
     /**
      * Not Found
      */
@@ -1522,6 +1603,12 @@ export type GetSimulationStatusResponse = GetSimulationStatusResponses[keyof Get
 
 export type StartSimulationData = {
     body?: never;
+    headers?: {
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+    };
     path?: never;
     query?: {
         /**
@@ -1541,6 +1628,10 @@ export type StartSimulationData = {
 };
 
 export type StartSimulationErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
     /**
      * Conflict
      */
@@ -1602,6 +1693,12 @@ export type GetStopResponse = GetStopResponses[keyof GetStopResponses];
 
 export type ClassifyStopData = {
     body?: never;
+    headers?: {
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+    };
     path: {
         /**
          * Record Id
@@ -1620,6 +1717,10 @@ export type ClassifyStopData = {
 };
 
 export type ClassifyStopErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
     /**
      * Not Found
      */
@@ -1643,6 +1744,12 @@ export type ClassifyStopResponse = ClassifyStopResponses[keyof ClassifyStopRespo
 
 export type DecideStopData = {
     body: DecisionRequest;
+    headers?: {
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+    };
     path: {
         /**
          * Record Id
@@ -1654,6 +1761,10 @@ export type DecideStopData = {
 };
 
 export type DecideStopErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
     /**
      * Not Found
      */

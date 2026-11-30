@@ -7,6 +7,7 @@ import threading
 from fastapi import (
     APIRouter,
     BackgroundTasks,
+    Depends,
     HTTPException,
     Query,
     Request,
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app import bus, models
 from app.db import SessionLocal
-from app.dependencies import SessionDep
+from app.dependencies import SessionDep, require_api_key
 from app.emulator import spawn
 from app.events import EventIn, apply_event, event_lock, latest_time, live_metrics, manager
 from app.queries import NotFoundError, get_shift
@@ -65,7 +66,14 @@ _simulation: subprocess.Popen | None = None
     description="Идемпотентно: повтор события с тем же record_id, состоянием и началом — 200 без изменений. "
     "Событие старше последней смены состояния — 409, некорректный payload — 422.",
     response_model=EventResponse,
-    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+    # Пишущий эндпоинт: при заданном API_KEY нужен заголовок X-API-Key
+    dependencies=[Depends(require_api_key)],
 )
 async def post_event(event: EventIn, background: BackgroundTasks, session: SessionDep) -> EventResponse:
     # С брокером событие применяет воркер, а не этот процесс (docs/adr/0004).
@@ -98,7 +106,8 @@ async def post_event(event: EventIn, background: BackgroundTasks, session: Sessi
     summary="Прогнать смену эмулятором",
     description="Запускает эмулятор ТПА на сервере: события идут тем же путём, что и у шлюза сбора "
     "данных. Нужен, чтобы показывать живые события без терминала.",
-    responses={409: {"model": ErrorResponse}},
+    responses={401: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+    dependencies=[Depends(require_api_key)],
 )
 def start_simulation(
     request: Request,
@@ -129,7 +138,8 @@ def simulation_status() -> dict:
     description="Удаляет states, cycles, messages, notes, quality, классификации и решения мастера. "
     "Сменное задание и перерывы остаются.",
     response_model=ResetResponse,
-    responses={404: {"model": ErrorResponse}},
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    dependencies=[Depends(require_api_key)],
 )
 def reset_shift(session: SessionDep, shift_id: str, machine_id: str | None = Query(default=None)) -> ResetResponse:
     shift = get_shift(session, shift_id, machine_id)

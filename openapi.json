@@ -1960,6 +1960,24 @@
       "post": {
         "description": "Идемпотентно: повтор события с тем же record_id, состоянием и началом — 200 без изменений. Событие старше последней смены состояния — 409, некорректный payload — 422.",
         "operationId": "postEvent",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1980,6 +1998,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -2020,6 +2048,7 @@
     },
     "/api/health": {
       "get": {
+        "description": "Сводка для человека и фронтенда: всегда 200, проблемы видны в полях `status` и `db`.",
         "operationId": "getHealth",
         "responses": {
           "200": {
@@ -2043,7 +2072,7 @@
     },
     "/api/import": {
       "post": {
-        "description": "Идемпотентно: повторная загрузка обновляет записи по ключам и не создаёт дублей. Атомарно: при ошибке валидации ничего не записывается.",
+        "description": "Идемпотентно: повторная загрузка обновляет записи по ключам и не создаёт дублей. Атомарно: при ошибке валидации ничего не записывается. Лимиты: MAX_UPLOAD_BYTES на запрос, MAX_IMPORT_ROWS строк в одном импорте.",
         "operationId": "importData",
         "parameters": [
           {
@@ -2056,6 +2085,22 @@
               "description": "Сразу классифицировать остановки загруженных смен",
               "title": "Classify",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
             }
           }
         ],
@@ -2121,6 +2166,16 @@
             },
             "description": "Bad Request"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2130,6 +2185,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
           },
           "415": {
             "content": {
@@ -2181,6 +2246,57 @@
         "summary": "Наборы CSV, доступные для загрузки",
         "tags": [
           "импорт"
+        ]
+      }
+    },
+    "/api/live": {
+      "get": {
+        "description": "200, пока процесс отвечает. БД и LLM не проверяются — это задача `/api/ready`.",
+        "operationId": "getLive",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Getlive",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Живость процесса (без обращения к БД)",
+        "tags": [
+          "служебное"
+        ]
+      }
+    },
+    "/api/ready": {
+      "get": {
+        "description": "200 — можно пускать трафик. 503 — БД недоступна или схема не доведена до head. Недоступность LLM — деградация, а не недоступность: работают правила, ответ остаётся 200.",
+        "operationId": "getReady",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Getready",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "description": "БД недоступна или миграции не на head"
+          }
+        },
+        "summary": "Готовность: БД отвечает, миграции на head",
+        "tags": [
+          "служебное"
         ]
       }
     },
@@ -2268,6 +2384,22 @@
               ],
               "title": "Machine Id"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -2280,6 +2412,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -2690,6 +2832,22 @@
               "title": "Speed",
               "type": "number"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -2704,6 +2862,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "409": {
             "content": {
@@ -2809,6 +2977,22 @@
               "title": "Force",
               "type": "boolean"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -2821,6 +3005,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -2862,6 +3056,22 @@
               "title": "Record Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "requestBody": {
@@ -2884,6 +3094,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {

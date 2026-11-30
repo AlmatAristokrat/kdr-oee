@@ -1,11 +1,11 @@
 """Остановки: карточка, перезапуск ИИ, решение мастера."""
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.concurrency import run_in_threadpool
 
 from app import models
 from app.api.shifts import shift_reasons
-from app.dependencies import SessionDep
+from app.dependencies import ApiKeyDep, SessionDep, require_api_key
 from app.queries import get_stop
 from app.schemas import DecisionRequest, DecisionResponse, ErrorResponse, StopCard
 from app.stop_service import build_card, classify_contexts, save_decision, stop_context
@@ -30,7 +30,9 @@ def get_stop_card(session: SessionDep, record_id: str) -> StopCard:
     summary="Классифицировать / переклассифицировать остановку",
     description="Без force возвращает кеш, если он актуален. С force=true всегда вызывает модель заново.",
     response_model=StopCard,
-    responses={404: {"model": ErrorResponse}},
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    # Переклассификация зовёт модель (деньги и время) — пишущий эндпоинт
+    dependencies=[Depends(require_api_key)],
 )
 async def classify(
     session: SessionDep,
@@ -49,10 +51,15 @@ async def classify(
     description="Сохраняет новое решение (история не перезаписывается) и возвращает пересчитанные "
     "минуты по причинам. Простой и OEE от категории не зависят.",
     response_model=DecisionResponse,
-    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    dependencies=[Depends(require_api_key)],
 )
-def decide(session: SessionDep, record_id: str, body: DecisionRequest) -> DecisionResponse:
+def decide(session: SessionDep, record_id: str, body: DecisionRequest, author: ApiKeyDep) -> DecisionResponse:
     stop = get_stop(session, record_id)
+    if author:
+        # Ключ настроен — автор берётся из метки ключа (API_KEY_AUTHOR), а не из тела запроса:
+        # журнал решений нельзя подписать чужим именем с того же рабочего места
+        body = body.model_copy(update={"author": author})
     save_decision(session, stop, body)
     shift = session.get(models.Shift, (stop.machine_id, stop.shift_id))
     return DecisionResponse(stop=build_card(session, stop), shift=shift_reasons(session, shift))

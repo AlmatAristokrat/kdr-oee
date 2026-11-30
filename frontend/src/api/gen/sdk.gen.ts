@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ClassifyStopData, ClassifyStopErrors, ClassifyStopResponses, DecideStopData, DecideStopErrors, DecideStopResponses, GetHealthData, GetHealthResponses, GetMachineAnalyticsData, GetMachineAnalyticsResponses, GetShiftSummaryData, GetShiftSummaryErrors, GetShiftSummaryResponses, GetShiftTimelineData, GetShiftTimelineErrors, GetShiftTimelineResponses, GetSimulationStatusData, GetSimulationStatusResponses, GetSlowCyclesData, GetSlowCyclesErrors, GetSlowCyclesResponses, GetStopData, GetStopErrors, GetStopResponses, ImportDataData, ImportDataErrors, ImportDataResponses, ListImportSourcesData, ListImportSourcesResponses, ListShiftsData, ListShiftsErrors, ListShiftsResponses, ListShiftStopsData, ListShiftStopsErrors, ListShiftStopsResponses, PostEventData, PostEventErrors, PostEventResponses, ResetShiftData, ResetShiftErrors, ResetShiftResponses, StartSimulationData, StartSimulationErrors, StartSimulationResponses } from './types.gen';
+import type { ClassifyStopData, ClassifyStopErrors, ClassifyStopResponses, DecideStopData, DecideStopErrors, DecideStopResponses, GetHealthData, GetHealthResponses, GetLiveData, GetLiveResponses, GetMachineAnalyticsData, GetMachineAnalyticsResponses, GetReadyData, GetReadyErrors, GetReadyResponses, GetShiftSummaryData, GetShiftSummaryErrors, GetShiftSummaryResponses, GetShiftTimelineData, GetShiftTimelineErrors, GetShiftTimelineResponses, GetSimulationStatusData, GetSimulationStatusResponses, GetSlowCyclesData, GetSlowCyclesErrors, GetSlowCyclesResponses, GetStopData, GetStopErrors, GetStopResponses, ImportDataData, ImportDataErrors, ImportDataResponses, ListImportSourcesData, ListImportSourcesResponses, ListShiftsData, ListShiftsErrors, ListShiftsResponses, ListShiftStopsData, ListShiftStopsErrors, ListShiftStopsResponses, PostEventData, PostEventErrors, PostEventResponses, ResetShiftData, ResetShiftErrors, ResetShiftResponses, StartSimulationData, StartSimulationErrors, StartSimulationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -39,13 +39,15 @@ export const postEvent = <ThrowOnError extends boolean = false>(options: Options
 
 /**
  * Проверка работоспособности
+ *
+ * Сводка для человека и фронтенда: всегда 200, проблемы видны в полях `status` и `db`.
  */
 export const getHealth = <ThrowOnError extends boolean = false>(options?: Options<GetHealthData, ThrowOnError>): RequestResult<GetHealthResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetHealthResponses, unknown, ThrowOnError>({ url: '/api/health', ...options });
 
 /**
  * Загрузить набор CSV
  *
- * Идемпотентно: повторная загрузка обновляет записи по ключам и не создаёт дублей. Атомарно: при ошибке валидации ничего не записывается.
+ * Идемпотентно: повторная загрузка обновляет записи по ключам и не создаёт дублей. Атомарно: при ошибке валидации ничего не записывается. Лимиты: MAX_UPLOAD_BYTES на запрос, MAX_IMPORT_ROWS строк в одном импорте.
  */
 export const importData = <ThrowOnError extends boolean = false>(options: Options<ImportDataData, ThrowOnError>): RequestResult<ImportDataResponses, ImportDataErrors, ThrowOnError> => (options.client ?? client).post<ImportDataResponses, ImportDataErrors, ThrowOnError>({
     url: '/api/import',
@@ -62,6 +64,20 @@ export const importData = <ThrowOnError extends boolean = false>(options: Option
  * Сканирует DATA_DIR. Экран импорта показывает этот список вместо жёстко заданных путей.
  */
 export const listImportSources = <ThrowOnError extends boolean = false>(options?: Options<ListImportSourcesData, ThrowOnError>): RequestResult<ListImportSourcesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListImportSourcesResponses, unknown, ThrowOnError>({ url: '/api/import/sources', ...options });
+
+/**
+ * Живость процесса (без обращения к БД)
+ *
+ * 200, пока процесс отвечает. БД и LLM не проверяются — это задача `/api/ready`.
+ */
+export const getLive = <ThrowOnError extends boolean = false>(options?: Options<GetLiveData, ThrowOnError>): RequestResult<GetLiveResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLiveResponses, unknown, ThrowOnError>({ url: '/api/live', ...options });
+
+/**
+ * Готовность: БД отвечает, миграции на head
+ *
+ * 200 — можно пускать трафик. 503 — БД недоступна или схема не доведена до head. Недоступность LLM — деградация, а не недоступность: работают правила, ответ остаётся 200.
+ */
+export const getReady = <ThrowOnError extends boolean = false>(options?: Options<GetReadyData, ThrowOnError>): RequestResult<GetReadyResponses, GetReadyErrors, ThrowOnError> => (options?.client ?? client).get<GetReadyResponses, GetReadyErrors, ThrowOnError>({ url: '/api/ready', ...options });
 
 /**
  * Список смен
