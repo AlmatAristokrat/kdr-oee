@@ -5,29 +5,35 @@ on:
   pull_request:
 
 jobs:
-  backend:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - run: python -m pytest backend/tests -q
 
-  frontend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run build
-      - run: npm run lint
+          cache-dependency-path: |
+            frontend/package-lock.json
+            tools/codegen/package-lock.json
+
+      - uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+
+      - name: Конфигурация
+        run: cp .env.example .env
+
+      - name: Зависимости
+        run: |
+          uv sync --frozen
+          npm --prefix frontend ci
+          npm --prefix tools/codegen ci --no-audit --no-fund
+
+      # Тесты, линтеры, проверка актуальности OpenAPI-клиента и сборка фронтенда.
+      - run: task check
