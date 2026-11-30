@@ -2640,6 +2640,98 @@
         ]
       }
     },
+    "/api/simulate": {
+      "get": {
+        "operationId": "getSimulationStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Getsimulationstatus",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Идёт ли прогон эмулятора",
+        "tags": [
+          "живой режим"
+        ]
+      },
+      "post": {
+        "description": "Запускает эмулятор ТПА на сервере: события идут тем же путём, что и у шлюза сбора данных. Нужен, чтобы показывать живые события без терминала.",
+        "operationId": "startSimulation",
+        "parameters": [
+          {
+            "description": "Смена из data/seed",
+            "in": "query",
+            "name": "shift_id",
+            "required": false,
+            "schema": {
+              "default": "S01",
+              "description": "Смена из data/seed",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ускорение времени",
+            "in": "query",
+            "name": "speed",
+            "required": false,
+            "schema": {
+              "default": 600,
+              "description": "Ускорение времени",
+              "exclusiveMinimum": 0,
+              "title": "Speed",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Startsimulation",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Прогнать смену эмулятором",
+        "tags": [
+          "живой режим"
+        ]
+      }
+    },
     "/api/stops/{record_id}": {
       "get": {
         "operationId": "getStop",

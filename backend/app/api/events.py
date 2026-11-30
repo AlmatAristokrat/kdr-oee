@@ -1,15 +1,26 @@
-"""Живой режим: POST /api/events, WebSocket /ws/shifts/{shift_id}, сброс фактов смены."""
+"""Живой режим: приём событий, WebSocket, сброс смены, прогон эмулятора."""
 
 import logging
+import subprocess
+import threading
 
-from fastapi import APIRouter, BackgroundTasks, Query, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app import models
+from app import bus, models
 from app.db import SessionLocal
 from app.dependencies import SessionDep
+from app.emulator import spawn
 from app.events import EventIn, apply_event, event_lock, latest_time, live_metrics, manager
 from app.queries import NotFoundError, get_shift
 from app.schemas import ErrorResponse, EventResponse, LiveMetrics, ResetResponse
@@ -37,6 +48,16 @@ def _apply(session: Session, event: EventIn) -> tuple[bool, LiveMetrics]:
     return changed, LiveMetrics.model_validate(live_metrics(session, shift, event.time))
 
 
+def _snapshot(session: Session, event: EventIn) -> LiveMetrics:
+    """Снимок без применения события — ответ в режиме брокера, где применяет воркер."""
+    shift = get_shift(session, event.shift_id, event.machine_id)
+    return LiveMetrics.model_validate(live_metrics(session, shift, latest_time(session, shift)))
+
+
+_simulation_lock = threading.Lock()
+_simulation: subprocess.Popen | None = None
+
+
 @router.post(
     "/events",
     operation_id="postEvent",
@@ -47,6 +68,13 @@ def _apply(session: Session, event: EventIn) -> tuple[bool, LiveMetrics]:
     responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
 async def post_event(event: EventIn, background: BackgroundTasks, session: SessionDep) -> EventResponse:
+    # С брокером событие применяет воркер, а не этот процесс (docs/adr/0004).
+    # Живые показатели в ответе — последний известный снимок; актуальные придут по WebSocket.
+    if bus.enabled():
+        await bus.publish_event(event.model_dump(mode="json"))
+        live = await run_in_threadpool(_snapshot, session, event)
+        return EventResponse(accepted=True, live=live)
+
     async with event_lock:
         changed, live = await run_in_threadpool(_apply, session, event)
     if changed:
@@ -62,6 +90,36 @@ async def post_event(event: EventIn, background: BackgroundTasks, session: Sessi
         },
     )
     return EventResponse(accepted=True, live=live)
+
+
+@router.post(
+    "/simulate",
+    operation_id="startSimulation",
+    summary="Прогнать смену эмулятором",
+    description="Запускает эмулятор ТПА на сервере: события идут тем же путём, что и у шлюза сбора "
+    "данных. Нужен, чтобы показывать живые события без терминала.",
+    responses={409: {"model": ErrorResponse}},
+)
+def start_simulation(
+    request: Request,
+    shift_id: str = Query(default="S01", description="Смена из data/seed"),
+    speed: float = Query(default=600, gt=0, description="Ускорение времени"),
+) -> dict:
+    global _simulation
+    base_url = str(request.base_url).rstrip("/")
+    with _simulation_lock:
+        if _simulation is not None and _simulation.poll() is None:
+            raise HTTPException(409, "Эмулятор уже запущен")
+        _simulation = spawn(shift_id, base_url, speed)
+    return {"started": True, "shift_id": shift_id, "speed": speed, "url": base_url}
+
+
+@router.get("/simulate", operation_id="getSimulationStatus", summary="Идёт ли прогон эмулятора")
+def simulation_status() -> dict:
+    running = _simulation is not None and _simulation.poll() is None
+    if running:
+        return {"running": True, "exit_code": None}
+    return {"running": False, "exit_code": _simulation.returncode if _simulation else None}
 
 
 @router.post(

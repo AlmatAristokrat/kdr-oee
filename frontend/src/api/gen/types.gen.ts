@@ -1500,6 +1500,72 @@ export type GetShiftTimelineResponses = {
 
 export type GetShiftTimelineResponse = GetShiftTimelineResponses[keyof GetShiftTimelineResponses];
 
+export type GetSimulationStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/simulate';
+};
+
+export type GetSimulationStatusResponses = {
+    /**
+     * Response Getsimulationstatus
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetSimulationStatusResponse = GetSimulationStatusResponses[keyof GetSimulationStatusResponses];
+
+export type StartSimulationData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Shift Id
+         *
+         * Смена из data/seed
+         */
+        shift_id?: string;
+        /**
+         * Speed
+         *
+         * Ускорение времени
+         */
+        speed?: number;
+    };
+    url: '/api/simulate';
+};
+
+export type StartSimulationErrors = {
+    /**
+     * Conflict
+     */
+    409: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type StartSimulationError = StartSimulationErrors[keyof StartSimulationErrors];
+
+export type StartSimulationResponses = {
+    /**
+     * Response Startsimulation
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type StartSimulationResponse = StartSimulationResponses[keyof StartSimulationResponses];
+
 export type GetStopData = {
     body?: never;
     path: {

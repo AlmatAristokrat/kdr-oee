@@ -11,6 +11,8 @@
 import argparse
 import csv
 import io
+import subprocess
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -18,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from app.config import resolve_project_path
 from app.events import EVENT_ORDER
 
 PLAN_FILES = ("shifts.csv", "planned_breaks.csv")
@@ -117,6 +120,23 @@ def run(client: httpx.Client, directory: Path, speed: float, reset: bool = True,
                 f" простой {live['downtime_min']:.0f} мин"
             )
     return live
+
+
+def spawn(shift_id: str, base_url: str, speed: float) -> subprocess.Popen:
+    """Запустить эмулятор отдельным процессом — кнопка «Play» на экране смены.
+
+    Тот же код, что и в CLI: не нужен второй путь публикации событий, и работает при любом
+    `EVENT_BUS` — события уйдут в брокер так же, как от реального шлюза.
+    """
+    directory = resolve_project_path(f"data/seed/{shift_id}")
+    if not directory.is_dir():
+        raise FileNotFoundError(f"Нет набора {directory}")
+    return subprocess.Popen(
+        [sys.executable, "-m", "app.emulator", str(directory), "--url", base_url, "--speed", str(speed)],
+        cwd=resolve_project_path("backend"),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

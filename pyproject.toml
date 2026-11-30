@@ -19,6 +19,7 @@ dependencies = [
     "httpx>=0.27",
     "psycopg[binary]>=3.2",
     "alembic>=1.13",
+    "aio-pika>=9.5",
 ]
 
 [dependency-groups]
@@ -38,6 +39,7 @@ pythonpath = ["backend"]
 addopts = "-q --strict-markers"
 markers = [
     "llm: обращается к внешней модели (по умолчанию пропускается без ключа)",
+    "bus: требует RabbitMQ (в CI поднимается сервисом; локально пропускается)",
 ]
 
 # --- ruff -----------------------------------------------------------------------------------

@@ -1,7 +1,8 @@
 """Точка входа FastAPI: uvicorn app.main:app --reload"""
 
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 
 from fastapi import FastAPI, Request
@@ -11,12 +12,12 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app import __version__, models
+from app import __version__, bus, models
 from app.api import analytics, events, health, imports, shifts, stops
 from app.cli.migrate import upgrade_head
 from app.config import get_settings
 from app.db import SessionLocal, init_db
-from app.events import EventError
+from app.events import EventError, manager
 from app.importer import ImportSourceError, ImportValidationError, import_path
 from app.oee import CATEGORIES
 from app.queries import ConflictError, NotFoundError
@@ -43,6 +44,13 @@ def _auto_import() -> None:
             log.error("Автоимпорт %s не выполнен: %s", settings.auto_import_path, exc)
 
 
+async def _relay_to_sockets(payload: dict) -> None:
+    """Мост брокер → WebSocket: рассылаем то, что воркер положил в oee.stream."""
+    shift_id = (payload.get("event") or {}).get("shift_id") or (payload.get("live") or {}).get("shift_id")
+    if shift_id:
+        await manager.broadcast(shift_id, payload)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if settings.auto_migrate:
@@ -52,7 +60,16 @@ async def lifespan(_app: FastAPI):
         init_db()
     if settings.auto_import_on_start:
         _auto_import()
-    yield
+
+    # Режим брокера: каждый процесс API держит свою очередь и раздаёт события своим сокетам
+    relay = asyncio.create_task(bus.relay_stream(_relay_to_sockets)) if bus.enabled() else None
+    try:
+        yield
+    finally:
+        if relay is not None:
+            relay.cancel()
+            with suppress(asyncio.CancelledError):
+                await relay
 
 
 settings = get_settings()

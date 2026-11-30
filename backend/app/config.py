@@ -45,6 +45,10 @@ class Settings(BaseSettings):
 
     slow_cycle_ratio: float = 1.2
 
+    # Шина событий: none — всё в процессе (демо), rabbitmq — приём и рассылка через брокер (docs/adr/0004)
+    event_bus: Literal["none", "rabbitmq"] = "none"
+    rabbitmq_url: str = "amqp://oee:oee@localhost:5672/"
+
     # Схема создаётся миграциями при старте (демо, площадка). В тестах выключено:
     # conftest создаёт схему через create_all, чтобы 94 теста не платили за alembic.
     auto_migrate: bool = True

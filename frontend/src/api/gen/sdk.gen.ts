@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ClassifyStopData, ClassifyStopErrors, ClassifyStopResponses, DecideStopData, DecideStopErrors, DecideStopResponses, GetHealthData, GetHealthResponses, GetMachineAnalyticsData, GetMachineAnalyticsResponses, GetShiftSummaryData, GetShiftSummaryErrors, GetShiftSummaryResponses, GetShiftTimelineData, GetShiftTimelineErrors, GetShiftTimelineResponses, GetSlowCyclesData, GetSlowCyclesErrors, GetSlowCyclesResponses, GetStopData, GetStopErrors, GetStopResponses, ImportDataData, ImportDataErrors, ImportDataResponses, ListImportSourcesData, ListImportSourcesResponses, ListShiftsData, ListShiftsErrors, ListShiftsResponses, ListShiftStopsData, ListShiftStopsErrors, ListShiftStopsResponses, PostEventData, PostEventErrors, PostEventResponses, ResetShiftData, ResetShiftErrors, ResetShiftResponses } from './types.gen';
+import type { ClassifyStopData, ClassifyStopErrors, ClassifyStopResponses, DecideStopData, DecideStopErrors, DecideStopResponses, GetHealthData, GetHealthResponses, GetMachineAnalyticsData, GetMachineAnalyticsResponses, GetShiftSummaryData, GetShiftSummaryErrors, GetShiftSummaryResponses, GetShiftTimelineData, GetShiftTimelineErrors, GetShiftTimelineResponses, GetSimulationStatusData, GetSimulationStatusResponses, GetSlowCyclesData, GetSlowCyclesErrors, GetSlowCyclesResponses, GetStopData, GetStopErrors, GetStopResponses, ImportDataData, ImportDataErrors, ImportDataResponses, ListImportSourcesData, ListImportSourcesResponses, ListShiftsData, ListShiftsErrors, ListShiftsResponses, ListShiftStopsData, ListShiftStopsErrors, ListShiftStopsResponses, PostEventData, PostEventErrors, PostEventResponses, ResetShiftData, ResetShiftErrors, ResetShiftResponses, StartSimulationData, StartSimulationErrors, StartSimulationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -96,6 +96,18 @@ export const getShiftSummary = <ThrowOnError extends boolean = false>(options: O
  * Интервалы состояний для таймлайна
  */
 export const getShiftTimeline = <ThrowOnError extends boolean = false>(options: Options<GetShiftTimelineData, ThrowOnError>): RequestResult<GetShiftTimelineResponses, GetShiftTimelineErrors, ThrowOnError> => (options.client ?? client).get<GetShiftTimelineResponses, GetShiftTimelineErrors, ThrowOnError>({ url: '/api/shifts/{shift_id}/timeline', ...options });
+
+/**
+ * Идёт ли прогон эмулятора
+ */
+export const getSimulationStatus = <ThrowOnError extends boolean = false>(options?: Options<GetSimulationStatusData, ThrowOnError>): RequestResult<GetSimulationStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetSimulationStatusResponses, unknown, ThrowOnError>({ url: '/api/simulate', ...options });
+
+/**
+ * Прогнать смену эмулятором
+ *
+ * Запускает эмулятор ТПА на сервере: события идут тем же путём, что и у шлюза сбора данных. Нужен, чтобы показывать живые события без терминала.
+ */
+export const startSimulation = <ThrowOnError extends boolean = false>(options?: Options<StartSimulationData, ThrowOnError>): RequestResult<StartSimulationResponses, StartSimulationErrors, ThrowOnError> => (options?.client ?? client).post<StartSimulationResponses, StartSimulationErrors, ThrowOnError>({ url: '/api/simulate', ...options });
 
 /**
  * Карточка остановки
