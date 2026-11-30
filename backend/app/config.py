@@ -35,7 +35,13 @@ class Settings(BaseSettings):
     llm_timeout_s: float = 20.0
     anthropic_api_key: str = ""
     openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
     ollama_base_url: str = "http://localhost:11434/v1"
+
+    # Резервный семантический классификатор, если LLM недоступен (OpenAI-совместимый /embeddings).
+    embeddings_base_url: str = ""
+    embeddings_api_key: str = ""
+    embeddings_model: str = ""
 
     slow_cycle_ratio: float = 1.2
 

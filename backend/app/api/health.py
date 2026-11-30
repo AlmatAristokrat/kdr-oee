@@ -3,6 +3,7 @@ from sqlalchemy import text
 
 from app import __version__
 from app.ai.classifier import llm_available, model_name
+from app.ai.embeddings import embeddings_available
 from app.config import get_settings
 from app.db import engine
 
@@ -26,4 +27,7 @@ def health() -> dict:
         "llm_model": model_name(settings) or None,
         # false — остановки классифицируются правилами (ai.source = "rules")
         "llm_ready": llm_available(settings),
+        "embeddings_model": settings.embeddings_model or None,
+        # true — при недоступности LLM сработает семантический fallback (ai.source = "embeddings")
+        "embeddings_ready": embeddings_available(settings),
     }

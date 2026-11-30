@@ -4,7 +4,8 @@
 1. LLM_PROVIDER=none или нет ключа/модели — сразу правила.
 2. Вызов LLM с таймаутом. Ответ валидируется Pydantic и нашими проверками
    (категория из списка, ссылки на record_id, evidence только из переданных записей).
-3. Невалидный ответ — один повтор; снова невалидный, сетевая ошибка, таймаут, отказ — правила.
+3. Невалидный ответ — один повтор; снова невалидный, сетевая ошибка, таймаут, отказ — сначала
+   эмбеддинги (если настроены), затем правила.
 Флаг needs_clarification дополнительно проверяется правилами: если записи нет, заметка
 неинформативна или записи противоречат друг другу — уточнение требуется всегда.
 """
@@ -15,6 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
+from app.ai.embeddings import classify_by_embeddings, embeddings_available
 from app.ai.fallback_rules import assess, classify_by_rules, clarification_question
 from app.ai.prompts import SYSTEM_PROMPT, build_user_prompt
 from app.ai.types import ClassificationResult, StopContext
@@ -88,7 +90,8 @@ def _openai_compatible_call(settings: Settings) -> LlmCall:
         client = openai.OpenAI(base_url=settings.ollama_base_url, api_key="ollama",
                                timeout=settings.llm_timeout_s, max_retries=1)
     else:
-        client = openai.OpenAI(api_key=settings.openai_api_key, timeout=settings.llm_timeout_s, max_retries=1)
+        client = openai.OpenAI(base_url=settings.openai_base_url, api_key=settings.openai_api_key,
+                               timeout=settings.llm_timeout_s, max_retries=1)
 
     def call(system: str, user: str) -> str:
         response = client.chat.completions.create(
@@ -150,6 +153,15 @@ def _finalize(answer: LlmAnswer, ctx: StopContext, model: str) -> Classification
     )
 
 
+def _fallback(ctx: StopContext, settings: Settings) -> ClassificationResult:
+    """LLM недоступен: сначала эмбеддинги (если настроены), затем детерминированные правила."""
+    if settings.llm_provider == "openai" and embeddings_available(settings):
+        result = classify_by_embeddings(ctx, settings)
+        if result is not None:
+            return result
+    return classify_by_rules(ctx)
+
+
 def classify_stop(
     ctx: StopContext,
     settings: Settings | None = None,
@@ -159,12 +171,12 @@ def classify_stop(
     settings = settings or get_settings()
     if llm_call is None:
         if not llm_available(settings):
-            return classify_by_rules(ctx)
+            return _fallback(ctx, settings)
         try:
             llm_call = make_llm_call(settings)
-        except Exception:  # noqa: BLE001 — нет пакета/неверная конфигурация: работаем на правилах
-            log.exception("Не удалось создать клиента LLM, используются правила")
-            return classify_by_rules(ctx)
+        except Exception:  # noqa: BLE001 — нет пакета/неверная конфигурация: резервный классификатор
+            log.exception("Не удалось создать клиента LLM, используется резервный классификатор")
+            return _fallback(ctx, settings)
 
     user_prompt = build_user_prompt(ctx)
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -174,6 +186,6 @@ def classify_stop(
         except InvalidAnswer as exc:
             log.warning("LLM: невалидный ответ по %s (попытка %d): %s", ctx.record_id, attempt, exc)
         except Exception as exc:  # noqa: BLE001 — таймаут, сеть, ключ: повторять бессмысленно
-            log.warning("LLM недоступен для %s: %s — используются правила", ctx.record_id, exc)
+            log.warning("LLM недоступен для %s: %s — резервный классификатор", ctx.record_id, exc)
             break
-    return classify_by_rules(ctx)
+    return _fallback(ctx, settings)

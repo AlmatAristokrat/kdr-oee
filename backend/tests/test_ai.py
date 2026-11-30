@@ -277,7 +277,7 @@ def test_anthropic_refusal_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     assert r.source == "rules"
 
 
-def test_ollama_uses_openai_compatible_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_openai_compatible_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
     import openai
 
     seen: dict = {}
@@ -303,11 +303,100 @@ def test_ollama_uses_openai_compatible_endpoint(monkeypatch: pytest.MonkeyPatch)
             return Response()
 
     monkeypatch.setattr(openai, "OpenAI", FakeOpenAI)
-    r = classify_stop(S01_D0, Settings(llm_provider="ollama", llm_model="qwen2.5:7b"))
-    assert r.source == "llm" and r.model == "qwen2.5:7b"
-    assert seen["init"]["base_url"] == "http://localhost:11434/v1"
-    assert seen["create"]["response_format"] == {"type": "json_object"}
+    for settings, base_url, api_key in [
+        (Settings(llm_provider="ollama", llm_model="qwen2.5:7b"),
+         "http://localhost:11434/v1", "ollama"),
+        (Settings(llm_provider="openai", llm_model="gemma4", openai_api_key="sk-test",
+                  openai_base_url="https://llm.example/v1"),
+         "https://llm.example/v1", "sk-test"),
+    ]:
+        seen.clear()
+        r = classify_stop(S01_D0, settings)
+        assert r.source == "llm" and r.model == settings.llm_model
+        assert seen["init"]["base_url"] == base_url
+        assert seen["init"]["api_key"] == api_key
+        assert seen["create"]["response_format"] == {"type": "json_object"}
 
 
 def test_ollama_without_model_uses_rules() -> None:
     assert classify_stop(S01_D0, Settings(llm_provider="ollama", llm_model="")).source == "rules"
+
+
+# --- Резервная классификация по эмбеддингам -----------------------------------------------------
+
+
+def _fake_embed(_client: object, _model: str, texts: list[str]) -> list[list[float]]:
+    vectors = []
+    for text in texts:
+        if "переналад" in text:
+            vectors.append([0.0, 1.0, 0.0, 0.0])
+        elif "ожидание сырья" in text or "гранул" in text or "бункер" in text:
+            vectors.append([0.0, 0.0, 1.0, 0.0])
+        elif "поломк" in text or "давлен" in text or "течь" in text:
+            vectors.append([1.0, 0.0, 0.0, 0.0])
+        else:
+            vectors.append([0.0, 0.0, 0.0, 1.0])
+    return vectors
+
+
+def _embedding_settings(model: str) -> Settings:
+    return Settings(
+        llm_provider="openai",
+        llm_model="gemma4",
+        openai_api_key="sk-test",
+        openai_base_url="https://llm.example/v1",
+        embeddings_base_url="https://llm.example/v1",
+        embeddings_api_key="sk-emb",
+        embeddings_model=model,
+    )
+
+
+def test_embeddings_classifier_returns_model_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.ai import embeddings
+
+    monkeypatch.setattr(embeddings, "_embed", _fake_embed)
+    result = embeddings.classify_by_embeddings(S01_D0, _embedding_settings("test-emb-a"))
+    assert result is not None
+    assert (result.category, result.source, result.model) == ("поломка", "embeddings", "test-emb-a")
+    assert "S01-A0" in result.explanation and "S01-N0" in result.explanation
+
+
+def test_llm_failure_uses_embeddings_before_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.ai import embeddings
+
+    monkeypatch.setattr(embeddings, "_embed", _fake_embed)
+    result = classify_stop(S01_D0, _embedding_settings("test-emb-b"), FakeLlm(TimeoutError("timeout")))
+    assert (result.category, result.source) == ("поломка", "embeddings")
+
+
+def test_no_embeddings_uses_rules() -> None:
+    settings = Settings(
+        llm_provider="openai",
+        llm_model="gemma4",
+        openai_api_key="sk-test",
+        embeddings_base_url="",
+        embeddings_api_key="",
+        embeddings_model="",
+    )
+    result = classify_stop(S01_D0, settings, FakeLlm(TimeoutError("timeout")))
+    assert result.source == "rules"
+
+
+def test_api_serializes_embeddings_source(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import stop_service
+    from app.ai.types import ClassificationResult
+
+    result = ClassificationResult(
+        category="поломка",
+        confidence=0.53,
+        explanation="Записи S01-A0 и S01-N0 ближе всего к категории «поломка».",
+        evidence_ids=["S01-A0", "S01-N0"],
+        needs_clarification=False,
+        clarification_question=None,
+        source="embeddings",
+        model="text-1024",
+    )
+    monkeypatch.setattr(stop_service, "classify_stop", lambda _ctx: result)
+    client.post("/api/import", json={"path": str(S01_DIR)})
+    card = client.get("/api/stops/S01-D0").json()
+    assert (card["ai"]["source"], card["ai"]["model"]) == ("embeddings", "text-1024")

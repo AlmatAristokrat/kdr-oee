@@ -189,7 +189,7 @@ class AiResultOut(BaseModel):
     evidence_ids: list[str]
     needs_clarification: bool
     clarification_question: str | None
-    source: Literal["llm", "rules"]
+    source: Literal["llm", "embeddings", "rules"]
     model: str | None
     classified_at: PlantDatetime
 
