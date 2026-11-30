@@ -47,12 +47,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
-      - name: Проверить compose
-        run: docker compose config --quiet
+      - name: Проверить compose и образы
+        run: |
+          docker compose config --quiet
+          docker compose pull --quiet
       - name: Собрать бэкенд
         run: docker build -f backend/Dockerfile -t kdr-oee-backend:ci .
       - name: Собрать фронтенд
         run: docker build -f frontend/Dockerfile -t kdr-oee-frontend:ci ./frontend
+
+  # Третий режим: события через реальный брокер (docs/adr/0004). Локально RabbitMQ нет,
+  # поэтому интеграция проверяется только здесь.
+  test-rabbitmq:
+    runs-on: ubuntu-latest
+    services:
+      rabbitmq:
+        image: rabbitmq:3.13-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: oee
+          RABBITMQ_DEFAULT_PASS: oee
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: cp .env.example .env
+      - run: uv sync --frozen
+      - name: Тесты шины
+        env:
+          EVENT_BUS: rabbitmq
+          RABBITMQ_URL: amqp://oee:oee@localhost:5672/
+        run: .venv/bin/python -m pytest -m bus -q
 
   # Второй режим СУБД: те же тесты на настоящем PostgreSQL (docs/adr/0001).
   # Локально проверить нельзя — нет сервера, поэтому CI здесь единственный источник правды.
