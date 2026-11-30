@@ -7,6 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import models
+from app.ai.prompts import PROMPT_VERSION
+from app.ai.types import StopContext
 from app.matching import StopEvidence, match_stops
 from app.oee import ShiftInput, StateSpan
 
@@ -111,8 +113,31 @@ def shift_evidence(session: Session, shift: models.Shift) -> dict[str, StopEvide
     return match_stops(stops, load_messages(session, shift), load_notes(session, shift))
 
 
+def classifications_for(session: Session, contexts: Sequence[StopContext]) -> dict[str, models.StopClassification]:
+    """Результат ИИ, адресованный по содержимому: строка засчитывается, только если её input_hash
+    совпадает с хешем текущего контекста остановки (ADR 0003).
+
+    Поздняя запись устаревшего расчёта больше не подменяет вердикт: закрытие STOP и заметка мастера
+    могут прийти одновременно, и вычисление по снимку без заметки завершится последним. Если строки
+    с текущим хешем нет — остановки нет в результате, то есть «вердикта ещё нет».
+    """
+    if not contexts:
+        return {}
+    hashes = {ctx.record_id: ctx.input_hash(PROMPT_VERSION) for ctx in contexts}
+    rows = session.scalars(
+        select(models.StopClassification)
+        .where(models.StopClassification.stop_record_id.in_(list(hashes)))
+        .order_by(models.StopClassification.created_at, models.StopClassification.id)
+    )
+    # Последняя из подходящих по хешу строк перезаписывает предыдущие
+    return {row.stop_record_id: row for row in rows if row.input_hash == hashes[row.stop_record_id]}
+
+
 def latest_classifications(session: Session, stop_ids: Sequence[str]) -> dict[str, models.StopClassification]:
-    """Актуальный (последний) результат ИИ по каждой остановке."""
+    """Последняя записанная строка по каждой остановке — без проверки хеша.
+
+    Источником вердикта не служит (гонка записи); оставлено для диагностики и сверки кеша.
+    """
     if not stop_ids:
         return {}
     rows = session.scalars(
@@ -138,9 +163,10 @@ def decision_history(session: Session, stop_ids: Sequence[str]) -> dict[str, lis
     return result
 
 
-def final_categories(session: Session, stop_ids: Sequence[str]) -> dict[str, str | None]:
-    """Итоговая категория: решение мастера, если есть, иначе ИИ, иначе None."""
-    ai = latest_classifications(session, stop_ids)
+def final_categories(session: Session, contexts: Sequence[StopContext]) -> dict[str, str | None]:
+    """Итоговая категория: решение мастера, если есть, иначе актуальный по хешу ИИ, иначе None."""
+    ai = classifications_for(session, contexts)
+    stop_ids = [ctx.record_id for ctx in contexts]
     decisions = decision_history(session, stop_ids)
     return {
         sid: (decisions[sid][0].category if decisions[sid] else ai[sid].category if sid in ai else None)

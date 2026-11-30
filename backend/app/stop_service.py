@@ -1,7 +1,7 @@
 """Остановки: контекст для ИИ, кеш классификаций, карточка, решение мастера."""
 
-from collections import Counter
-from collections.abc import Iterable
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
@@ -15,8 +15,8 @@ from app.ai.types import ClassificationResult, MessageInfo, NoteInfo, StopContex
 from app.matching import StopEvidence
 from app.oee import span_seconds
 from app.queries import (
+    classifications_for,
     decision_history,
-    latest_classifications,
     load_states,
     shift_evidence,
     to_spans,
@@ -55,10 +55,36 @@ def _context(stop: models.StateInterval, evidence: StopEvidence) -> StopContext:
     )
 
 
-def shift_contexts(session: Session, shift: models.Shift) -> list[StopContext]:
+def shift_contexts(
+    session: Session, shift: models.Shift, states: Sequence[models.StateInterval] | None = None
+) -> list[StopContext]:
+    """Контексты всех закрытых и открытых STOP смены; states можно передать, чтобы не читать дважды."""
+    if states is None:
+        states = load_states(session, shift)
     evidence = shift_evidence(session, shift)
-    stops = [s for s in load_states(session, shift) if s.state == "STOP"]
-    return [_context(s, evidence[s.record_id]) for s in stops]
+    return [_context(s, evidence[s.record_id]) for s in states if s.state == "STOP"]
+
+
+def _current_contexts(session: Session, contexts: Sequence[StopContext]) -> dict[str, StopContext]:
+    """Перечитывает контексты из БД: параллельная классификация могла работать со старым снимком."""
+    if not contexts:
+        return {}
+    session.expire_all()
+    by_shift: dict[tuple[str, str], list[StopContext]] = defaultdict(list)
+    for ctx in contexts:
+        by_shift[(ctx.machine_id, ctx.shift_id)].append(ctx)
+    result: dict[str, StopContext] = {}
+    for (machine_id, shift_id), items in by_shift.items():
+        shift = session.get(models.Shift, (machine_id, shift_id))
+        if shift is None:
+            continue
+        evidence = shift_evidence(session, shift)
+        for ctx in items:
+            stop = session.get(models.StateInterval, ctx.record_id)
+            if stop is None or stop.record_id not in evidence:
+                continue
+            result[stop.record_id] = _context(stop, evidence[stop.record_id])
+    return result
 
 
 def _save(session: Session, ctx: StopContext, result: ClassificationResult) -> models.StopClassification:
@@ -81,23 +107,31 @@ def _save(session: Session, ctx: StopContext, result: ClassificationResult) -> m
 def classify_contexts(session: Session, contexts: list[StopContext], force: bool = False) -> ClassificationStats:
     """Классифицирует остановки, у которых нет актуального результата. Закрытые STOP только."""
     stats = ClassificationStats(stops_total=len(contexts))
-    cached = latest_classifications(session, [c.record_id for c in contexts])
+    cached = classifications_for(session, contexts)
     pending = [
         c
         for c in contexts
         if c.end is not None  # открытый STOP эмулятора ещё не закончился — классифицируем позже
-        and (force or c.record_id not in cached or cached[c.record_id].input_hash != c.input_hash(PROMPT_VERSION))
+        and (force or c.record_id not in cached)
     ]
-    stats.cached = sum(1 for c in contexts if c.record_id in cached and c not in pending)
+    stats.cached = len(contexts) - len(pending)
 
     with ThreadPoolExecutor(max_workers=_LLM_WORKERS) as pool:
         results = list(pool.map(classify_stop, pending))  # без БД — можно параллельно
+
+    # Закрываем дыру записи: пока модель считала, данные могли измениться (пришла заметка мастера).
+    current = _current_contexts(session, pending)
+    saved: list[ClassificationResult] = []
     for ctx, result in zip(pending, results, strict=True):
+        fresh = current.get(ctx.record_id)
+        if fresh is None or fresh.input_hash(PROMPT_VERSION) != ctx.input_hash(PROMPT_VERSION):
+            continue  # вычисление устарело — не сохраняем его как самую свежую строку
         _save(session, ctx, result)
+        saved.append(result)
     session.commit()
 
-    stats.classified = len(results)
-    stats.by_source.update(Counter(r.source for r in results))
+    stats.classified = len(saved)
+    stats.by_source.update(Counter(r.source for r in saved))
     return stats
 
 
@@ -124,7 +158,7 @@ def stop_context(session: Session, stop: models.StateInterval) -> StopContext:
 
 def build_card(session: Session, stop: models.StateInterval) -> StopCard:
     ctx = stop_context(session, stop)
-    ai = latest_classifications(session, [stop.record_id]).get(stop.record_id)
+    ai = classifications_for(session, [ctx]).get(stop.record_id)
     history = decision_history(session, [stop.record_id])[stop.record_id]
     messages = [MessageOut(record_id=m.record_id, time=m.time, text=m.text) for m in ctx.messages]
     note = None

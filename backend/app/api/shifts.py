@@ -8,10 +8,10 @@ from app import models
 from app.db import get_session
 from app.oee import OeeResult, compute_oee, explain, minutes_by_reason, span_seconds
 from app.queries import (
+    classifications_for,
     decision_history,
     final_categories,
     get_shift,
-    latest_classifications,
     load_messages,
     load_notes,
     load_states,
@@ -28,6 +28,7 @@ from app.schemas import (
     Timeline,
     pct,
 )
+from app.stop_service import shift_contexts
 
 router = APIRouter(tags=["смены"])
 
@@ -61,8 +62,9 @@ def _inputs(r: OeeResult) -> dict[str, InputValue]:
 def build_summary(session: Session, shift: models.Shift) -> ShiftSummary:
     states = load_states(session, shift)
     result = compute_oee(shift_input(session, shift, states))
+    contexts = shift_contexts(session, shift, states)
     stops = [s for s in to_spans(states) if s.state == "STOP"]
-    by_reason, unclassified = minutes_by_reason(stops, final_categories(session, [s.record_id for s in stops]))
+    by_reason, unclassified = minutes_by_reason(stops, final_categories(session, contexts))
 
     return ShiftSummary(
         machine_id=shift.machine_id,
@@ -206,11 +208,13 @@ def get_stops(
     shift_id: str, machine_id: str | None = MachineFilter, session: Session = Depends(get_session)
 ) -> list[StopListItem]:
     shift = get_shift(session, shift_id, machine_id)
-    stops = [s for s in to_spans(load_states(session, shift)) if s.state == "STOP"]
+    states = load_states(session, shift)
+    contexts = shift_contexts(session, shift, states)
+    stops = [s for s in to_spans(states) if s.state == "STOP"]
     ids = [s.record_id for s in stops]
-    ai = latest_classifications(session, ids)
+    ai = classifications_for(session, contexts)
     decisions = decision_history(session, ids)
-    finals = final_categories(session, ids)
+    finals = final_categories(session, contexts)
     return [
         StopListItem(
             record_id=s.record_id,
