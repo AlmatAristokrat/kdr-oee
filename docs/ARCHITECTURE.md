@@ -32,11 +32,10 @@ backend/
     api/                    роутеры по ресурсу: shifts, stops, imports, events, analytics, health
     cli/                    python -m app.cli.openapi
   migrations/               alembic — единственный способ менять схему
-  tests/
-    unit/                   чистые функции (oee, matching, rules, слои)
-    api/                    TestClient по сценариям
-    golden/                 числа из кейса: 76,00 %, 50 мин, 132 шт
-    concurrency/            гонки: импорт×поток, повтор события, кеш классификаций
+  tests/                    плоско, по назначению в имени файла:
+    test_oee_s01.py           числа кейса (76,00 %, 50 мин, 132 шт)
+    test_classification_cache.py тесты приёмки: гонки, повтор событий, кеш
+    test_layering.py          границы слоёв (AST)
 ```
 
 Почему так, а не иначе: имя файла говорит, что в нём лежит (`oee.py` — формулы, `queries.py` — SQL,
