@@ -120,7 +120,10 @@ def compute_oee(data: ShiftInput) -> OeeResult:
     availability = _ratio(run_s, observed_planned_s)
     performance = _ratio(ideal_time_s, run_s) if ideal_time_s is not None else None
     quality = _ratio(good, produced) if good is not None and produced is not None else None
-    oee = availability * performance * quality if None not in (availability, performance, quality) else None
+    if availability is None or performance is None or quality is None:
+        oee = None
+    else:
+        oee = availability * performance * quality
 
     return OeeResult(
         shift_duration_s=(data.end - data.start).total_seconds(),
@@ -173,8 +176,10 @@ def minutes_by_reason(
 # --- Объяснение расчёта для экрана -----------------------------------------------------------
 
 
-def _num(value: float, digits: int | None = None) -> str:
+def _num(value: float | int | None, digits: int | None = None) -> str:
     """Число с десятичной запятой: целые без дробной части, иначе 2 знака (или digits)."""
+    if value is None:
+        return "—"
     if digits is not None:
         text = f"{value:.{digits}f}"
     elif float(value).is_integer():

@@ -19,7 +19,6 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 # shift_id уникален в системе, но если он встретится у двух станков — фильтр обязателен
 MachineFilter = Annotated[str | None, Query(description="Нужен, только если shift_id есть у нескольких станков")]
-OptionalMachineFilter = Annotated[str | None, Query()]
 
 
 def require_api_key(x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None) -> str | None:

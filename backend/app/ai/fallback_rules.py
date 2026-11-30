@@ -185,13 +185,18 @@ def _quote_message(ctx: StopContext) -> str:
 
 
 def _quote_note(ctx: StopContext) -> str:
-    return f"мастер записал «{ctx.note.text.rstrip('.')}» ({ctx.note.record_id})"
+    note = ctx.note  # вызывается только при наличии заметки; локальная переменная сужает тип
+    assert note is not None
+    return f"мастер записал «{note.text.rstrip('.')}» ({note.record_id})"
 
 
 def clarification_question(ctx: StopContext, a: EvidenceAssessment, category: str) -> str:
     if a.conflict:
+        message, note = a.message, a.note
+        # Свойство conflict истинно только когда обе записи есть и расходятся по категории
+        assert message is not None and note is not None
         return (
-            f"Сообщение станка указывает на «{a.message.category}», а заметка мастера — на «{a.note.category}». "
+            f"Сообщение станка указывает на «{message.category}», а заметка мастера — на «{note.category}». "
             f"Какая причина остановки {ctx.record_id} верна?"
         )
     if ctx.note is None:

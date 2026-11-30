@@ -114,9 +114,12 @@ tasks:
       - npm --prefix frontend run typecheck
 
   typecheck:
-    desc: mypy по бэкенду (пока не входит в check — аннотации доводим по волнам)
+    desc: Строгая проверка типов ядра и контрактов (остальное — по мере разбора)
+    dir: backend
     cmds:
-      - '{{.PY}} -m mypy'
+      - >-
+        {{.PY}} -m mypy app/oee.py app/matching.py app/schemas app/ai/fallback_rules.py
+        app/dependencies.py
 
   fmt:
     desc: Отформатировать бэкенд
@@ -144,6 +147,7 @@ tasks:
     desc: Приёмка волны — тесты, линтеры, генерация, схема, сборка
     cmds:
       - task: lint
+      - task: typecheck
       - task: test
       - task: selfcheck
       - task: gen-check
