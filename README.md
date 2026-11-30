@@ -2,7 +2,7 @@
 
 Прототип OEE-системы для термопластавтоматов (кейс KDR&Arida, Raduga KDR). Бэкенд (FastAPI) считает OEE смены, собирает журнал остановок и с помощью ИИ определяет причину каждой остановки. Причину он выводит из сообщения контроллера станка и заметки мастера, мастер её подтверждает или исправляет.
 
-Фронтенд — React + Vite + Three.js, порт 5173, папка [`frontend/`](frontend/README.md); контракт API — [API.md](API.md).
+Фронтенд — React + Vite, порт 5173, папка [`frontend/`](frontend/README.md); контракт API — [API.md](API.md).
 
 ## Какую боль закрывает
 
@@ -89,20 +89,22 @@ cd backend && pytest -q
 
 ```bash
 cp .env.example .env            # при необходимости вписать ключ LLM и AUTO_IMPORT_ON_START=true
-docker compose up --build       # бэкенд на http://localhost:8000
+docker compose up --build
 ```
 
-Как устроен контейнер:
+- фронтенд: <http://localhost:8080>
+- API и Swagger: <http://localhost:8000/docs>
+- фронтенд ходит в `/api` и `/ws` на том же origin, nginx проксирует их в `backend:8000`;
 - `./data` монтируется в контейнер только для чтения;
 - БД SQLite лежит в томе `oee-db` и переживает перезапуски;
-- если `AUTO_IMPORT_ON_START=true`, а БД пустая, при старте загружается `AUTO_IMPORT_PATH` (по умолчанию `data/basic/S01`).
-
-Место под фронтенд подготовлено в `docker-compose.yml` (сервис `frontend` закомментирован).
+- если `AUTO_IMPORT_ON_START=true`, а БД пустая, при старте загружается `AUTO_IMPORT_PATH` (по умолчанию `data/basic/S01`);
+- чистый демо-стенд: `docker compose down -v && docker compose up --build`.
 
 ## Загрузка данных
 
 | Способ | Команда |
 |---|---|
+| Экран | кнопка «Импорт» → путь `data/basic/S01` или выбор CSV-файлов с компьютера |
 | CLI | `cd backend && python -m app.importer data/basic/S01 data/advanced` |
 | API, путь на сервере | `curl -X POST localhost:8000/api/import -H "Content-Type: application/json" -d '{"path": "data/basic/S01"}'` |
 | API, файлы | `curl -X POST localhost:8000/api/import -F files=@shifts.csv -F files=@states.csv ...` |
@@ -135,6 +137,8 @@ LLM_TIMEOUT_S=20
 
 - **Anthropic.** Ответ запрашивается через structured outputs по Pydantic-схеме, с низким усилием (`effort: low`) — для короткой классификации этого достаточно.
 - **OpenAI / Ollama.** Используется OpenAI-совместимый API с `response_format: json_object`. Для Ollama нужно указать модель (`LLM_MODEL=qwen2.5:7b`) и `OLLAMA_BASE_URL`; работает полностью локально.
+- **Любой OpenAI-совместимый шлюз.** Для `LLM_PROVIDER=openai` задайте `OPENAI_BASE_URL`, `OPENAI_API_KEY` и `LLM_MODEL`. Например, Alem: `OPENAI_BASE_URL=https://llm.alem.ai/v1`, `LLM_MODEL=gemma4`.
+- **Семантический fallback.** Если LLM не ответил, но заданы `EMBEDDINGS_BASE_URL`, `EMBEDDINGS_API_KEY` и `EMBEDDINGS_MODEL`, остановка классифицируется по косинусной близости к описаниям четырёх категорий (`ai.source = "embeddings"`). Если недоступны и эмбеддинги — работают правила. `/api/health` показывает `llm_ready` и `embeddings_ready`.
 - **Проверка ответа.** Каждый ответ проверяется:
   - категория — одна из четырёх;
   - уверенность — от 0 до 1;

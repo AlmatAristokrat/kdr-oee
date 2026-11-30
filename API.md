@@ -20,7 +20,7 @@ cd backend && uvicorn app.main:app --reload --port 8000
 ```
 
 Проверка: `curl http://localhost:8000/api/health`.
-Без ключа LLM (`LLM_PROVIDER=none`) всё работает: причины остановок определяются правилами, в ответе `ai.source = "rules"`.
+Без ключа LLM (`LLM_PROVIDER=none`) всё работает: причины остановок определяются правилами, в ответе `ai.source = "rules"`. Если LLM настроен, но недоступен, а заданы `EMBEDDINGS_*`, используется семантический fallback (`ai.source = "embeddings"`).
 
 ---
 
@@ -84,7 +84,7 @@ curl http://localhost:8000/api/health
 ```
 
 ```json
-{"status": "ok", "version": "0.1.0", "db": "ok", "llm_provider": "anthropic", "llm_model": "claude-opus-5-5", "llm_ready": true}
+{"status": "ok", "version": "0.1.0", "db": "ok", "llm_provider": "anthropic", "llm_model": "claude-opus-5-5", "llm_ready": true, "embeddings_model": "text-1024", "embeddings_ready": true}
 ```
 
 ---
@@ -451,7 +451,7 @@ curl http://localhost:8000/api/stops/S01-D0
 
 - `machine_message` — сообщение контроллера, у которого `time` попадает в `[start, end)` этой остановки. Если таких несколько, здесь первое по времени, остальные в `extra_messages`. Если нет ни одного — `null`.
 - `master_note` — заметка мастера с наибольшим пересечением интервала с остановкой (`overlap_min`). Если пересечений нет — `null`.
-- `ai.source`: `"llm"` — ответила модель; `"rules"` — правила по ключевым словам (LLM не настроен, недоступен или дважды вернул невалидный ответ).
+- `ai.source`: `"llm"` — ответила языковая модель; `"embeddings"` — семантический fallback по эмбеддингам; `"rules"` — правила по ключевым словам (LLM не настроен, недоступен, а эмбеддинги не заданы или тоже недоступны).
 - `ai.needs_clarification = true`, если записи противоречат друг другу, одной из них нет или заметка неинформативна. Тогда в `clarification_question` лежит вопрос мастеру, а `category` — наиболее вероятная категория с пониженной `confidence`. UI стоит подсветить такую остановку.
 - `ai` может быть `null` только если остановку ещё не классифицировали (импорт с `?classify=false` или открытый STOP от эмулятора). Тогда UI показывает кнопку «Классифицировать» → `POST /api/stops/{record_id}/classify`.
 - `final_category` = `master_decision.category`, если решение мастера есть, иначе `ai.category`.
