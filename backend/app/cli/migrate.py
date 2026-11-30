@@ -13,8 +13,10 @@ import logging
 
 from alembic import command
 from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
+from sqlalchemy.engine import Engine
 
 from app.config import PROJECT_ROOT, get_settings
 from app.db import make_engine
@@ -65,6 +67,26 @@ def downgrade(revision: str = "-1") -> None:
 
 def check() -> None:
     command.check(alembic_config())
+
+
+def head_revision() -> str | None:
+    """Ревизия-голова из каталога миграций — то, что должно стоять в БД."""
+    return ScriptDirectory.from_config(alembic_config()).get_current_head()
+
+
+def current_revision(reuse: Engine | None = None) -> str | None:
+    """Ревизия, записанная в БД (`alembic_version`); None — миграции не применялись.
+
+    `reuse` — готовый движок (его передаёт `/api/ready`, чтобы не создавать пул на каждый опрос),
+    иначе движок по `DATABASE_URL`. Используется `/api/ready`: схему от старого `create_all` видно именно так.
+    """
+    engine = reuse or make_engine(get_settings().resolved_database_url)
+    try:
+        with engine.connect() as connection:
+            return MigrationContext.configure(connection).get_current_revision()
+    finally:
+        if reuse is None:
+            engine.dispose()
 
 
 def current() -> None:

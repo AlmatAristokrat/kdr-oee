@@ -14,6 +14,11 @@ os.environ["LLM_PROVIDER"] = "none"
 os.environ["AUTO_IMPORT_ON_START"] = "false"
 # Схема в тестах — через create_all: быстро и не требует ревизий на каждый тест
 os.environ["AUTO_MIGRATE"] = "false"
+# Логи в тестах — обычный текст без DEBUG-шума; отдельный тест включает JSON в свой буфер
+os.environ["LOG_LEVEL"] = "WARNING"
+os.environ["LOG_JSON"] = "false"
+# Ключ выключен по умолчанию (как в демо); тест защиты ставит его сам через monkeypatch
+os.environ["API_KEY"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

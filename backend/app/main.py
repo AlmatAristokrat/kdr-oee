@@ -1,9 +1,15 @@
 """Точка входа FastAPI: uvicorn app.main:app --reload"""
 
 import asyncio
+import json
 import logging
+import sys
+import uuid
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import asdict
+from datetime import UTC, datetime
+from typing import Any, TextIO
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -11,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import __version__, bus, models
 from app.api import analytics, events, health, imports, shifts, stops
@@ -24,6 +31,94 @@ from app.queries import ConflictError, NotFoundError
 from app.stop_service import classify_shift_keys
 
 log = logging.getLogger(__name__)
+
+# --- Логи: одна JSON-строка на запись, идентификатор запроса в каждой строке ---------------------
+
+REQUEST_ID_HEADER = "X-Request-ID"
+
+# Идентификатор и путь запроса живут в контексте запроса: middleware кладёт, фильтр логгера читает
+_request_id: ContextVar[str] = ContextVar("request_id", default="")
+_request_path: ContextVar[str] = ContextVar("request_path", default="")
+
+
+class RequestContextFilter(logging.Filter):
+    """Дописывает в каждую запись идентификатор и путь запроса (вне запроса — просто нет полей)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = _request_id.get()
+        record.path = _request_path.get()
+        return True
+
+
+class JsonFormatter(logging.Formatter):
+    """Объект на строку: ts, level, logger, msg и, когда есть, request_id/path."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, Any] = {
+            "ts": datetime.now(UTC).isoformat(timespec="milliseconds"),
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": record.getMessage(),
+        }
+        request_id = getattr(record, "request_id", "")
+        if request_id:
+            payload["request_id"] = request_id
+        path = getattr(record, "path", "")
+        if path:
+            payload["path"] = path
+        if record.exc_info:
+            payload["exc"] = self.formatException(record.exc_info)
+        return json.dumps(payload, ensure_ascii=False)
+
+
+def configure_logging(level: str | None = None, json_logs: bool | None = None, stream: TextIO | None = None) -> None:
+    """Настроить корневой логгер из настроек (`LOG_LEVEL`, `LOG_JSON`).
+
+    Повторный вызов безопасен: обработчики заменяются, а не добавляются — так тесты не плодят дубли.
+    """
+    settings = get_settings()
+    handler = logging.StreamHandler(stream or sys.stderr)
+    handler.addFilter(RequestContextFilter())
+    if settings.log_json if json_logs is None else json_logs:
+        handler.setFormatter(JsonFormatter())
+    else:
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    for existing in list(root.handlers):
+        root.removeHandler(existing)
+    root.addHandler(handler)
+    root.setLevel((level or settings.log_level).upper())
+
+
+class RequestIdMiddleware(BaseHTTPMiddleware):
+    """Присваивает запросу идентификатор: берём `X-Request-ID` от прокси или генерируем свой.
+
+    Идентификатор кладётся в contextvar (его видят все логи запроса) и возвращается в ответе —
+    по нему ищут строки в журнале: `grep <id> /var/log/oee/api.log`.
+    """
+
+    async def dispatch(self, request: Request, call_next) -> Any:
+        request_id = request.headers.get(REQUEST_ID_HEADER) or uuid.uuid4().hex[:16]
+        token = _request_id.set(request_id)
+        path_token = _request_path.set(request.url.path)
+        try:
+            response = await call_next(request)
+        finally:
+            _request_id.reset(token)
+            _request_path.reset(path_token)
+        response.headers[REQUEST_ID_HEADER] = request_id
+        return response
+
+
+async def _relay_to_sockets(payload: dict) -> None:
+    """Мост брокер → WebSocket: рассылаем то, что воркер положил в oee.stream."""
+    shift_id = (payload.get("event") or {}).get("shift_id") or (payload.get("live") or {}).get("shift_id")
+    if shift_id:
+        await manager.broadcast(shift_id, payload)
+
+
+settings = get_settings()
+configure_logging()
 
 
 def _auto_import() -> None:
@@ -42,13 +137,6 @@ def _auto_import() -> None:
             )
         except (ImportSourceError, ImportValidationError) as exc:
             log.error("Автоимпорт %s не выполнен: %s", settings.auto_import_path, exc)
-
-
-async def _relay_to_sockets(payload: dict) -> None:
-    """Мост брокер → WebSocket: рассылаем то, что воркер положил в oee.stream."""
-    shift_id = (payload.get("event") or {}).get("shift_id") or (payload.get("live") or {}).get("shift_id")
-    if shift_id:
-        await manager.broadcast(shift_id, payload)
 
 
 @asynccontextmanager
@@ -72,8 +160,6 @@ async def lifespan(_app: FastAPI):
                 await relay
 
 
-settings = get_settings()
-
 app = FastAPI(
     title="OEE ТПА — анализ смены",
     description="Почему станок не выполнил план: OEE термопластавтоматов и разбор остановок с помощью ИИ.",
@@ -87,7 +173,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+# Добавляется последним — значит выполняется первым: идентификатор есть уже в логах CORS и лимитов
+app.add_middleware(RequestIdMiddleware)
 
 # --- Единый формат ошибок: {"detail": "<по-русски>", "errors": [...]} ---------------------------
 
