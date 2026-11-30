@@ -37,5 +37,42 @@ jobs:
           npm --prefix frontend ci
           npm --prefix tools/codegen ci --no-audit --no-fund
 
-      # Тесты, линтеры, проверка актуальности OpenAPI-клиента и сборка фронтенда.
+      # Тесты, линтеры, проверка актуальности OpenAPI-клиента, схема и сборка фронтенда.
       - run: task check
+
+  # Второй режим СУБД: те же тесты на настоящем PostgreSQL (docs/adr/0001).
+  # Локально проверить нельзя — нет сервера, поэтому CI здесь единственный источник правды.
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: oee
+          POSTGRES_USER: oee
+          POSTGRES_PASSWORD: oee
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oee -d oee"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: cp .env.example .env
+      - run: uv sync --frozen
+      - name: Миграции
+        env:
+          DATABASE_URL: postgresql+psycopg://oee:oee@localhost:5432/oee
+        run: |
+          cd backend
+          ../.venv/bin/python -m app.cli.migrate upgrade
+          ../.venv/bin/python -m app.cli.migrate check
+      - name: Тесты на PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://oee:oee@localhost:5432/oee
+        run: .venv/bin/python -m pytest -q
