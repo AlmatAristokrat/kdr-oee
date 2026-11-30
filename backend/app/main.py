@@ -10,10 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from app import __version__
+from app import __version__, models
 from app.api import analytics, events, health, imports, shifts, stops
 from app.config import get_settings
-from app import models
 from app.db import SessionLocal, init_db
 from app.events import EventError
 from app.importer import ImportSourceError, ImportValidationError, import_path
@@ -32,8 +31,12 @@ def _auto_import() -> None:
         try:
             result = import_path(session, settings.auto_import_path, restrict_to_data_dir=False)
             stats = classify_shift_keys(session, result.shift_keys)
-            log.info("Автоимпорт %s: смены %s, классифицировано остановок %d",
-                     result.source, ", ".join(result.shifts), stats.classified)
+            log.info(
+                "Автоимпорт %s: смены %s, классифицировано остановок %d",
+                result.source,
+                ", ".join(result.shifts),
+                stats.classified,
+            )
         except (ImportSourceError, ImportValidationError) as exc:
             log.error("Автоимпорт %s не выполнен: %s", settings.auto_import_path, exc)
 
@@ -97,8 +100,7 @@ async def _request_validation_error(_request: Request, exc: RequestValidationErr
     errors = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in raw]
     category_error = next((e for e in raw if e["loc"][-1:] == ("category",)), None)
     if category_error is not None:
-        detail = (f"Недопустимая категория «{category_error.get('input')}». "
-                  f"Допустимые: {', '.join(CATEGORIES)}")
+        detail = f"Недопустимая категория «{category_error.get('input')}». Допустимые: {', '.join(CATEGORIES)}"
     else:
         detail = "Некорректный запрос: " + "; ".join(f"{'.'.join(map(str, e['loc']))} — {e['msg']}" for e in errors)
     return JSONResponse(status_code=422, content={"detail": detail, "errors": errors})

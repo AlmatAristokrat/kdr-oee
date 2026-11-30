@@ -116,7 +116,7 @@ def shift_reasons(session: Session, shift: models.Shift) -> ShiftReasons:
     )
 
 
-@router.get("/shifts", summary="Список смен", response_model=list[ShiftListItem])
+@router.get("/shifts", operation_id="listShifts", summary="Список смен", response_model=list[ShiftListItem])
 def list_shifts(
     machine_id: str | None = Query(default=None, description="Фильтр по станку"),
     session: Session = Depends(get_session),
@@ -127,44 +127,84 @@ def list_shifts(
     items = []
     for shift in session.scalars(stmt):
         r = compute_oee(shift_input(session, shift))
-        items.append(ShiftListItem(
-            machine_id=shift.machine_id, shift_id=shift.shift_id, product=shift.product,
-            start=shift.start, end=shift.end, oee=r.oee, oee_pct=pct(r.oee),
-            data_complete=r.data_complete, coverage_pct=pct(r.coverage) or 0.0,
-        ))
+        items.append(
+            ShiftListItem(
+                machine_id=shift.machine_id,
+                shift_id=shift.shift_id,
+                product=shift.product,
+                start=shift.start,
+                end=shift.end,
+                oee=r.oee,
+                oee_pct=pct(r.oee),
+                data_complete=r.data_complete,
+                coverage_pct=pct(r.coverage) or 0.0,
+            )
+        )
     return items
 
 
-@router.get("/shifts/{shift_id}/summary", summary="Экран смены: план/факт, OEE, причины простоев",
-            response_model=ShiftSummary, responses=_ERRORS)
-def get_summary(shift_id: str, machine_id: str | None = MachineFilter,
-                session: Session = Depends(get_session)) -> ShiftSummary:
+@router.get(
+    "/shifts/{shift_id}/summary",
+    operation_id="getShiftSummary",
+    summary="Экран смены: план/факт, OEE, причины простоев",
+    response_model=ShiftSummary,
+    responses=_ERRORS,
+)
+def get_summary(
+    shift_id: str, machine_id: str | None = MachineFilter, session: Session = Depends(get_session)
+) -> ShiftSummary:
     return build_summary(session, get_shift(session, shift_id, machine_id))
 
 
-@router.get("/shifts/{shift_id}/timeline", summary="Интервалы состояний для таймлайна",
-            response_model=Timeline, responses=_ERRORS)
-def get_timeline(shift_id: str, machine_id: str | None = MachineFilter,
-                 session: Session = Depends(get_session)) -> Timeline:
+@router.get(
+    "/shifts/{shift_id}/timeline",
+    operation_id="getShiftTimeline",
+    summary="Интервалы состояний для таймлайна",
+    response_model=Timeline,
+    responses=_ERRORS,
+)
+def get_timeline(
+    shift_id: str, machine_id: str | None = MachineFilter, session: Session = Depends(get_session)
+) -> Timeline:
     shift = get_shift(session, shift_id, machine_id)
     intervals = [
-        {"record_id": s.record_id, "state": s.state, "start": s.start, "end": s.end,
-         "duration_min": _minutes((s.end - s.start).total_seconds()) if s.end else None}
+        {
+            "record_id": s.record_id,
+            "state": s.state,
+            "start": s.start,
+            "end": s.end,
+            "duration_min": _minutes((s.end - s.start).total_seconds()) if s.end else None,
+        }
         for s in load_states(session, shift)
     ]
-    return Timeline.model_validate({
-        "machine_id": shift.machine_id, "shift_id": shift.shift_id, "start": shift.start, "end": shift.end,
-        "intervals": intervals,
-        "messages": [{"record_id": m.record_id, "time": m.time, "text": m.text} for m in load_messages(session, shift)],
-        "notes": [{"record_id": n.record_id, "start": n.start, "end": n.end, "text": n.text}
-                  for n in load_notes(session, shift)],
-    })
+    return Timeline.model_validate(
+        {
+            "machine_id": shift.machine_id,
+            "shift_id": shift.shift_id,
+            "start": shift.start,
+            "end": shift.end,
+            "intervals": intervals,
+            "messages": [
+                {"record_id": m.record_id, "time": m.time, "text": m.text} for m in load_messages(session, shift)
+            ],
+            "notes": [
+                {"record_id": n.record_id, "start": n.start, "end": n.end, "text": n.text}
+                for n in load_notes(session, shift)
+            ],
+        }
+    )
 
 
-@router.get("/shifts/{shift_id}/stops", summary="Журнал остановок смены",
-            response_model=list[StopListItem], responses=_ERRORS)
-def get_stops(shift_id: str, machine_id: str | None = MachineFilter,
-              session: Session = Depends(get_session)) -> list[StopListItem]:
+@router.get(
+    "/shifts/{shift_id}/stops",
+    operation_id="listShiftStops",
+    summary="Журнал остановок смены",
+    response_model=list[StopListItem],
+    responses=_ERRORS,
+)
+def get_stops(
+    shift_id: str, machine_id: str | None = MachineFilter, session: Session = Depends(get_session)
+) -> list[StopListItem]:
     shift = get_shift(session, shift_id, machine_id)
     stops = [s for s in to_spans(load_states(session, shift)) if s.state == "STOP"]
     ids = [s.record_id for s in stops]
@@ -173,7 +213,9 @@ def get_stops(shift_id: str, machine_id: str | None = MachineFilter,
     finals = final_categories(session, ids)
     return [
         StopListItem(
-            record_id=s.record_id, start=s.start, end=s.end,
+            record_id=s.record_id,
+            start=s.start,
+            end=s.end,
             duration_min=_minutes(span_seconds(s)),
             ai_category=ai[s.record_id].category if s.record_id in ai else None,
             final_category=finals[s.record_id],

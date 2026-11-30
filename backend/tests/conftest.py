@@ -14,10 +14,9 @@ os.environ["LLM_PROVIDER"] = "none"
 os.environ["AUTO_IMPORT_ON_START"] = "false"
 
 import pytest  # noqa: E402
+from app.db import Base, SessionLocal, engine, init_db  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
-
-from app.db import Base, SessionLocal, engine, init_db  # noqa: E402
 
 S01_DIR = FIXTURES_DIR / "S01"
 

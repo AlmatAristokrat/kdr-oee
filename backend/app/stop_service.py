@@ -83,7 +83,8 @@ def classify_contexts(session: Session, contexts: list[StopContext], force: bool
     stats = ClassificationStats(stops_total=len(contexts))
     cached = latest_classifications(session, [c.record_id for c in contexts])
     pending = [
-        c for c in contexts
+        c
+        for c in contexts
         if c.end is not None  # открытый STOP эмулятора ещё не закончился — классифицируем позже
         and (force or c.record_id not in cached or cached[c.record_id].input_hash != c.input_hash(PROMPT_VERSION))
     ]
@@ -130,10 +131,17 @@ def build_card(session: Session, stop: models.StateInterval) -> StopCard:
     if ctx.note:
         shift = session.get(models.Shift, (stop.machine_id, stop.shift_id))
         overlap_s = shift_evidence(session, shift)[stop.record_id].note.overlap_s
-        note = MatchedNoteOut(record_id=ctx.note.record_id, start=ctx.note.start, end=ctx.note.end,
-                              text=ctx.note.text, overlap_min=overlap_s / 60)
-    decisions = [MasterDecisionOut(category=d.category, comment=d.comment, author=d.author, decided_at=d.decided_at)
-                 for d in history]
+        note = MatchedNoteOut(
+            record_id=ctx.note.record_id,
+            start=ctx.note.start,
+            end=ctx.note.end,
+            text=ctx.note.text,
+            overlap_min=overlap_s / 60,
+        )
+    decisions = [
+        MasterDecisionOut(category=d.category, comment=d.comment, author=d.author, decided_at=d.decided_at)
+        for d in history
+    ]
     final = decisions[0].category if decisions else (ai.category if ai else None)
     return StopCard(
         record_id=stop.record_id,
@@ -147,11 +155,18 @@ def build_card(session: Session, stop: models.StateInterval) -> StopCard:
         extra_messages=messages[1:],
         master_note=note,
         ai=AiResultOut(
-            category=ai.category, confidence=ai.confidence, explanation=ai.explanation,
-            evidence_ids=list(ai.evidence_ids), needs_clarification=ai.needs_clarification,
-            clarification_question=ai.clarification_question, source=ai.source, model=ai.model,
+            category=ai.category,
+            confidence=ai.confidence,
+            explanation=ai.explanation,
+            evidence_ids=list(ai.evidence_ids),
+            needs_clarification=ai.needs_clarification,
+            clarification_question=ai.clarification_question,
+            source=ai.source,
+            model=ai.model,
             classified_at=ai.created_at,
-        ) if ai else None,
+        )
+        if ai
+        else None,
         master_decision=decisions[0] if decisions else None,
         decision_history=decisions,
         final_category=final,
@@ -160,10 +175,12 @@ def build_card(session: Session, stop: models.StateInterval) -> StopCard:
 
 def save_decision(session: Session, stop: models.StateInterval, request: DecisionRequest) -> None:
     """Новое решение мастера — новая строка; прежние остаются в истории."""
-    session.add(models.MasterDecision(
-        stop_record_id=stop.record_id,
-        category=request.category,
-        comment=request.comment.strip() if request.comment else None,
-        author=request.author.strip(),
-    ))
+    session.add(
+        models.MasterDecision(
+            stop_record_id=stop.record_id,
+            category=request.category,
+            comment=request.comment.strip() if request.comment else None,
+            author=request.author.strip(),
+        )
+    )
     session.commit()

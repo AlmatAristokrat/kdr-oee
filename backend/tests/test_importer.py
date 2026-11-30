@@ -3,12 +3,12 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from app import models
+from app.importer import ImportValidationError, import_files, import_path
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import models
-from app.importer import ImportValidationError, import_files, import_path
 from tests.conftest import S01_DIR, read_s01
 
 EXPECTED_ROWS = {"shifts": 1, "planned_breaks": 1, "states": 7, "messages": 2, "notes": 2, "quality": 1, "cycles": 720}
@@ -66,9 +66,12 @@ def test_missing_column_rejects_whole_import(session: Session) -> None:
 
 
 def test_end_before_start_reports_row_number(session: Session) -> None:
-    files = _replace(read_s01(), "notes.csv",
-                     "2026-11-01T09:41:00+05:00,2026-11-01T10:10:00+05:00",
-                     "2026-11-01T10:10:00+05:00,2026-11-01T09:41:00+05:00")
+    files = _replace(
+        read_s01(),
+        "notes.csv",
+        "2026-11-01T09:41:00+05:00,2026-11-01T10:10:00+05:00",
+        "2026-11-01T10:10:00+05:00,2026-11-01T09:41:00+05:00",
+    )
     with pytest.raises(ImportValidationError) as exc:
         import_files(session, files, "test")
 
@@ -85,9 +88,12 @@ def test_naive_datetime_is_rejected(session: Session) -> None:
 
 def test_overlapping_states_roll_back(session: Session) -> None:
     # Остановка D0 «наезжает» на следующий RUN
-    files = _replace(read_s01(), "states.csv",
-                     "S01-D0,2026-11-01T09:40:00+05:00,2026-11-01T10:10:00+05:00",
-                     "S01-D0,2026-11-01T09:40:00+05:00,2026-11-01T10:30:00+05:00")
+    files = _replace(
+        read_s01(),
+        "states.csv",
+        "S01-D0,2026-11-01T09:40:00+05:00,2026-11-01T10:10:00+05:00",
+        "S01-D0,2026-11-01T09:40:00+05:00,2026-11-01T10:30:00+05:00",
+    )
     with pytest.raises(ImportValidationError) as exc:
         import_files(session, files, "test")
 

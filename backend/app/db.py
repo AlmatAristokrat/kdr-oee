@@ -20,9 +20,11 @@ def make_engine(url: str) -> Engine:
         connect_args={"check_same_thread": False} if is_sqlite else {},
     )
     if is_sqlite:
+
         @event.listens_for(engine, "connect")
-        def _enable_foreign_keys(dbapi_conn, _record) -> None:  # noqa: ANN001
+        def _enable_foreign_keys(dbapi_conn, _record) -> None:
             dbapi_conn.execute("PRAGMA foreign_keys=ON")
+
     return engine
 
 

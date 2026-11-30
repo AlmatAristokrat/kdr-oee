@@ -12,13 +12,13 @@ from app.main import app
 # backend/app/cli/openapi.py -> корень репозитория
 OUTPUT = Path(__file__).resolve().parents[3] / "openapi.json"
 
+
 def main() -> int:
     schema = app.openapi()
-    OUTPUT.write_text(
-        json.dumps(schema, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    OUTPUT.write_text(json.dumps(schema, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"{OUTPUT}: {len(schema['paths'])} путей, {len(schema['components']['schemas'])} схем")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

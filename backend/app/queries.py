@@ -39,26 +39,36 @@ def get_stop(session: Session, record_id: str) -> models.StateInterval:
     return stop
 
 
-def _of_shift(model: type[models.Base], shift: models.Shift):  # noqa: ANN202
+def _of_shift(model: type[models.Base], shift: models.Shift):
     return (model.machine_id == shift.machine_id) & (model.shift_id == shift.shift_id)
 
 
 def load_states(session: Session, shift: models.Shift) -> list[models.StateInterval]:
-    return list(session.scalars(
-        select(models.StateInterval).where(_of_shift(models.StateInterval, shift)).order_by(models.StateInterval.start)
-    ))
+    return list(
+        session.scalars(
+            select(models.StateInterval)
+            .where(_of_shift(models.StateInterval, shift))
+            .order_by(models.StateInterval.start)
+        )
+    )
 
 
 def load_messages(session: Session, shift: models.Shift) -> list[models.MachineMessage]:
-    return list(session.scalars(
-        select(models.MachineMessage).where(_of_shift(models.MachineMessage, shift)).order_by(models.MachineMessage.time)
-    ))
+    return list(
+        session.scalars(
+            select(models.MachineMessage)
+            .where(_of_shift(models.MachineMessage, shift))
+            .order_by(models.MachineMessage.time)
+        )
+    )
 
 
 def load_notes(session: Session, shift: models.Shift) -> list[models.MasterNote]:
-    return list(session.scalars(
-        select(models.MasterNote).where(_of_shift(models.MasterNote, shift)).order_by(models.MasterNote.start)
-    ))
+    return list(
+        session.scalars(
+            select(models.MasterNote).where(_of_shift(models.MasterNote, shift)).order_by(models.MasterNote.start)
+        )
+    )
 
 
 def to_spans(states: Sequence[models.StateInterval]) -> list[StateSpan]:

@@ -17,7 +17,7 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from app.ai.embeddings import classify_by_embeddings, embeddings_available
-from app.ai.fallback_rules import assess, classify_by_rules, clarification_question
+from app.ai.fallback_rules import assess, clarification_question, classify_by_rules
 from app.ai.prompts import SYSTEM_PROMPT, build_user_prompt
 from app.ai.types import ClassificationResult, StopContext
 from app.config import Settings, get_settings
@@ -64,8 +64,9 @@ def llm_available(settings: Settings) -> bool:
 def _anthropic_call(settings: Settings) -> LlmCall:
     import anthropic
 
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key or None,
-                                 timeout=settings.llm_timeout_s, max_retries=1)
+    client = anthropic.Anthropic(
+        api_key=settings.anthropic_api_key or None, timeout=settings.llm_timeout_s, max_retries=1
+    )
 
     def call(system: str, user: str) -> str:
         response = client.messages.parse(
@@ -87,11 +88,16 @@ def _openai_compatible_call(settings: Settings) -> LlmCall:
     import openai
 
     if settings.llm_provider == "ollama":
-        client = openai.OpenAI(base_url=settings.ollama_base_url, api_key="ollama",
-                               timeout=settings.llm_timeout_s, max_retries=1)
+        client = openai.OpenAI(
+            base_url=settings.ollama_base_url, api_key="ollama", timeout=settings.llm_timeout_s, max_retries=1
+        )
     else:
-        client = openai.OpenAI(base_url=settings.openai_base_url, api_key=settings.openai_api_key,
-                               timeout=settings.llm_timeout_s, max_retries=1)
+        client = openai.OpenAI(
+            base_url=settings.openai_base_url,
+            api_key=settings.openai_api_key,
+            timeout=settings.llm_timeout_s,
+            max_retries=1,
+        )
 
     def call(system: str, user: str) -> str:
         response = client.chat.completions.create(
@@ -134,8 +140,9 @@ def _validate(raw: str, ctx: StopContext) -> LlmAnswer:
 def _finalize(answer: LlmAnswer, ctx: StopContext, model: str) -> ClassificationResult:
     """Ответ модели + детерминированная проверка флага уточнения."""
     a = assess(ctx)
-    needs = answer.needs_clarification or a.missing_record or a.conflict or (
-        a.note is not None and a.note.uninformative)
+    needs = (
+        answer.needs_clarification or a.missing_record or a.conflict or (a.note is not None and a.note.uninformative)
+    )
     question = answer.clarification_question if needs else None
     if needs and not question:
         question = clarification_question(ctx, a, answer.category)
@@ -174,7 +181,7 @@ def classify_stop(
             return _fallback(ctx, settings)
         try:
             llm_call = make_llm_call(settings)
-        except Exception:  # noqa: BLE001 — нет пакета/неверная конфигурация: резервный классификатор
+        except Exception:
             log.exception("Не удалось создать клиента LLM, используется резервный классификатор")
             return _fallback(ctx, settings)
 
@@ -185,7 +192,7 @@ def classify_stop(
             return _finalize(answer, ctx, model_name(settings) or "custom")
         except InvalidAnswer as exc:
             log.warning("LLM: невалидный ответ по %s (попытка %d): %s", ctx.record_id, attempt, exc)
-        except Exception as exc:  # noqa: BLE001 — таймаут, сеть, ключ: повторять бессмысленно
+        except Exception as exc:
             log.warning("LLM недоступен для %s: %s — резервный классификатор", ctx.record_id, exc)
             break
     return _fallback(ctx, settings)

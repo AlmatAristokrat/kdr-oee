@@ -45,7 +45,8 @@ class StopContext:
             "stop": [self.record_id, self.start.isoformat(), self.end.isoformat() if self.end else None],
             "messages": [[m.record_id, m.time.isoformat(), m.text] for m in self.messages],
             "note": [self.note.record_id, self.note.start.isoformat(), self.note.end.isoformat(), self.note.text]
-            if self.note else None,
+            if self.note
+            else None,
         }
         return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 

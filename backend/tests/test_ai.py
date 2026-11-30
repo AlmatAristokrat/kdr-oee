@@ -5,15 +5,15 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
-
 from app import models
 from app.ai.classifier import classify_stop
 from app.ai.fallback_rules import classify_by_rules
 from app.ai.types import MessageInfo, NoteInfo, StopContext
 from app.config import Settings
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
 from tests.conftest import S01_DIR, read_s01
 
 TZ = timezone(timedelta(hours=5))
@@ -24,10 +24,16 @@ LLM_SETTINGS = Settings(llm_provider="anthropic", llm_model="test-model")
 def ctx(message: str | None, note: str | None, rid: str = "X-D0") -> StopContext:
     prefix = rid.split("-")[0]
     return StopContext(
-        record_id=rid, machine_id="TPA-01", shift_id=prefix, start=START, end=START + timedelta(minutes=30),
+        record_id=rid,
+        machine_id="TPA-01",
+        shift_id=prefix,
+        start=START,
+        end=START + timedelta(minutes=30),
         duration_s=1800,
         messages=(MessageInfo(f"{prefix}-A0", START + timedelta(seconds=7), message),) if message else (),
-        note=NoteInfo(f"{prefix}-N0", START + timedelta(minutes=1), START + timedelta(minutes=30), note) if note else None,
+        note=NoteInfo(f"{prefix}-N0", START + timedelta(minutes=1), START + timedelta(minutes=30), note)
+        if note
+        else None,
     )
 
 
@@ -40,8 +46,12 @@ ADVANCED_PAIRS = [
     ("Цикл остановлен с панели", "Пересчитывали тару по просьбе ОТК.", "иное", False),
     ("Нижний уровень в бункере", "Гранулу подвезли только к концу остановки.", "ожидание сырья", False),
     ("Автоматический цикл прерван", "Вернулись к работе. Подробностей в журнале нет.", "иное", True),
-    ("Сработала защита гидронасоса",
-     "В сменном журнале указано ожидание материала. Связь с аварией не подтверждена.", "ожидание сырья", True),
+    (
+        "Сработала защита гидронасоса",
+        "В сменном журнале указано ожидание материала. Связь с аварией не подтверждена.",
+        "ожидание сырья",
+        True,
+    ),
     ("Зафиксировано падение давления в контуре", "Устранили течь, после проверки запустились.", "поломка", False),
 ]
 
@@ -81,9 +91,12 @@ def test_rules_missing_note_requires_clarification() -> None:
 
 def _answer(**overrides: object) -> str:
     base = {
-        "category": "поломка", "confidence": 0.93,
+        "category": "поломка",
+        "confidence": 0.93,
         "explanation": "Станок сообщил о падении давления (S01-A0), мастер устранял течь (S01-N0) — это неисправность.",
-        "evidence_ids": ["S01-A0", "S01-N0"], "needs_clarification": False, "clarification_question": None,
+        "evidence_ids": ["S01-A0", "S01-N0"],
+        "needs_clarification": False,
+        "clarification_question": None,
     }
     return json.dumps({**base, **overrides}, ensure_ascii=False)
 
@@ -115,12 +128,15 @@ def test_llm_retries_once_on_invalid_json() -> None:
     assert r.source == "llm" and llm.calls == 2
 
 
-@pytest.mark.parametrize("bad", [
-    _answer(category="авария"),
-    _answer(explanation="Это поломка оборудования, без ссылок на записи."),
-    _answer(evidence_ids=["S99-A9"]),
-    _answer(confidence=1.7),
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        _answer(category="авария"),
+        _answer(explanation="Это поломка оборудования, без ссылок на записи."),
+        _answer(evidence_ids=["S99-A9"]),
+        _answer(confidence=1.7),
+    ],
+)
 def test_llm_invalid_twice_falls_back_to_rules(bad: str) -> None:
     llm = FakeLlm(bad, bad)
     r = classify_stop(S01_D0, LLM_SETTINGS, llm)
@@ -156,8 +172,12 @@ def _count_classifications(session: Session) -> int:
 
 def test_import_classifies_and_caches(client: TestClient, session: Session) -> None:
     first = client.post("/api/import", json={"path": str(S01_DIR)}).json()
-    assert first["classification"] == {"stops_total": 2, "classified": 2, "cached": 0,
-                                       "by_source": {"llm": 0, "rules": 2}}
+    assert first["classification"] == {
+        "stops_total": 2,
+        "classified": 2,
+        "cached": 0,
+        "by_source": {"llm": 0, "rules": 2},
+    }
     second = client.post("/api/import", json={"path": str(S01_DIR)}).json()
     assert second["classification"]["classified"] == 0 and second["classification"]["cached"] == 2
 
@@ -175,8 +195,11 @@ def test_demo_scenario_s01(client: TestClient) -> None:
 
     card = client.get("/api/stops/S01-D0").json()
     assert card["duration_min"] == 30
-    assert card["machine_message"] == {"record_id": "S01-A0", "time": "2026-11-01T09:40:07+05:00",
-                                       "text": "Зафиксировано падение давления в контуре"}
+    assert card["machine_message"] == {
+        "record_id": "S01-A0",
+        "time": "2026-11-01T09:40:07+05:00",
+        "text": "Зафиксировано падение давления в контуре",
+    }
     assert card["master_note"]["record_id"] == "S01-N0"
     assert card["master_note"]["text"] == "Устранили течь, после проверки запустились."
     assert card["master_note"]["start"] == "2026-11-01T09:41:00+05:00"
@@ -240,7 +263,7 @@ class _FakeAnthropicClient:
         _FakeAnthropicClient.last_init = kwargs
         self.messages = self
 
-    def parse(self, **kwargs: object):  # noqa: ANN201
+    def parse(self, **kwargs: object):
         from app.ai.classifier import LlmAnswer
 
         _FakeAnthropicClient.last_parse = kwargs
@@ -288,7 +311,7 @@ def test_openai_compatible_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
             self.chat = self
             self.completions = self
 
-        def create(self, **kwargs: object):  # noqa: ANN201
+        def create(self, **kwargs: object):
             seen["create"] = kwargs
 
             class Msg:
@@ -304,11 +327,17 @@ def test_openai_compatible_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(openai, "OpenAI", FakeOpenAI)
     for settings, base_url, api_key in [
-        (Settings(llm_provider="ollama", llm_model="qwen2.5:7b"),
-         "http://localhost:11434/v1", "ollama"),
-        (Settings(llm_provider="openai", llm_model="gemma4", openai_api_key="sk-test",
-                  openai_base_url="https://llm.example/v1"),
-         "https://llm.example/v1", "sk-test"),
+        (Settings(llm_provider="ollama", llm_model="qwen2.5:7b"), "http://localhost:11434/v1", "ollama"),
+        (
+            Settings(
+                llm_provider="openai",
+                llm_model="gemma4",
+                openai_api_key="sk-test",
+                openai_base_url="https://llm.example/v1",
+            ),
+            "https://llm.example/v1",
+            "sk-test",
+        ),
     ]:
         seen.clear()
         r = classify_stop(S01_D0, settings)

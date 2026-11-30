@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
-
 from app import models
 from app.matching import match_stops
 from app.oee import ShiftInput, StateSpan, compute_oee, minutes_by_reason
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
 from tests.conftest import S01_DIR
 
 TZ = timezone(timedelta(hours=5))
@@ -31,9 +31,18 @@ S01_STATES = [
     StateSpan("S01-R3", "RUN", t("14:20"), t("16:00")),
 ]
 S01 = ShiftInput(
-    start=t("08:00"), end=t("16:00"), planned_seconds=27000, ideal_cycle_s=30, active_cavities=2,
-    target_good=1500, states=S01_STATES, break_seconds=1800, produced=1440, rejected=72,
-    quality_scope="whole_shift", cycles_produced=1440,
+    start=t("08:00"),
+    end=t("16:00"),
+    planned_seconds=27000,
+    ideal_cycle_s=30,
+    active_cavities=2,
+    target_good=1500,
+    states=S01_STATES,
+    break_seconds=1800,
+    produced=1440,
+    rejected=72,
+    quality_scope="whole_shift",
+    cycles_produced=1440,
 )
 
 
@@ -155,9 +164,17 @@ def test_category_change_moves_minutes_only() -> None:
 def test_category_change_via_db_keeps_summary(client: TestClient, session: Session) -> None:
     client.post("/api/import", json={"path": str(S01_DIR)})
     for stop_id, category in (("S01-D0", "поломка"), ("S01-D2", "ожидание сырья")):
-        session.add(models.StopClassification(
-            stop_record_id=stop_id, category=category, confidence=0.9, explanation="тест",
-            evidence_ids=[], source="rules", input_hash="x"))
+        session.add(
+            models.StopClassification(
+                stop_record_id=stop_id,
+                category=category,
+                confidence=0.9,
+                explanation="тест",
+                evidence_ids=[],
+                source="rules",
+                input_hash="x",
+            )
+        )
     session.commit()
     before = client.get("/api/shifts/S01/summary").json()
 
@@ -195,7 +212,14 @@ def test_api_timeline_list_and_errors(client: TestClient) -> None:
     client.post("/api/import", json={"path": str(S01_DIR)})
     timeline = client.get("/api/shifts/S01/timeline").json()
     assert [i["record_id"] for i in timeline["intervals"]] == [
-        "S01-R0", "S01-D0", "S01-R1", "S01-B", "S01-R2", "S01-D2", "S01-R3"]
+        "S01-R0",
+        "S01-D0",
+        "S01-R1",
+        "S01-B",
+        "S01-R2",
+        "S01-D2",
+        "S01-R3",
+    ]
     assert timeline["intervals"][1]["duration_min"] == 30
     assert timeline["messages"][0]["time"] == "2026-11-01T09:40:07+05:00"
 

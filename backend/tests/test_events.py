@@ -1,8 +1,8 @@
 """Живой режим: эмулятор воспроизводит S01, итог совпадает с исходными данными."""
 
+from app.emulator import build_events, prepare, run
 from fastapi.testclient import TestClient
 
-from app.emulator import build_events, prepare, run
 from tests.conftest import S01_DIR
 
 
@@ -32,9 +32,14 @@ def test_emulator_replays_s01(client: TestClient) -> None:
 
     timeline = client.get("/api/shifts/S01/timeline").json()["intervals"]
     assert [(i["record_id"], i["start"][11:16], i["end"][11:16]) for i in timeline] == [
-        ("S01-R0", "08:00", "09:40"), ("S01-D0", "09:40", "10:10"), ("S01-R1", "10:10", "11:50"),
-        ("S01-B", "11:50", "12:20"), ("S01-R2", "12:20", "14:00"), ("S01-D2", "14:00", "14:20"),
-        ("S01-R3", "14:20", "16:00")]
+        ("S01-R0", "08:00", "09:40"),
+        ("S01-D0", "09:40", "10:10"),
+        ("S01-R1", "10:10", "11:50"),
+        ("S01-B", "11:50", "12:20"),
+        ("S01-R2", "12:20", "14:00"),
+        ("S01-D2", "14:00", "14:20"),
+        ("S01-R3", "14:20", "16:00"),
+    ]
 
     card = client.get("/api/stops/S01-D0").json()
     assert card["master_note"]["record_id"] == "S01-N0" and card["machine_message"]["record_id"] == "S01-A0"
@@ -76,13 +81,21 @@ def test_event_errors(client: TestClient) -> None:
     bad = client.post("/api/events", json={**base, "type": "cycle", "payload": {"cycle_no": 0}})
     assert bad.status_code == 422 and "cycle_no" in bad.json()["detail"]
 
-    naive = client.post("/api/events", json={**base, "time": "2026-11-01T08:00:00", "type": "state",
-                                             "payload": {"state": "RUN"}})
+    naive = client.post(
+        "/api/events", json={**base, "time": "2026-11-01T08:00:00", "type": "state", "payload": {"state": "RUN"}}
+    )
     assert naive.status_code == 422
 
     client.post("/api/events", json={**base, "type": "state", "payload": {"record_id": "R", "state": "RUN"}})
-    back = client.post("/api/events", json={**base, "time": "2026-11-01T07:59:00+05:00", "type": "state",
-                                            "payload": {"record_id": "D", "state": "STOP"}})
+    back = client.post(
+        "/api/events",
+        json={
+            **base,
+            "time": "2026-11-01T07:59:00+05:00",
+            "type": "state",
+            "payload": {"record_id": "D", "state": "STOP"},
+        },
+    )
     assert back.status_code == 422
 
     with client.websocket_connect("/ws/shifts/S01") as ws:

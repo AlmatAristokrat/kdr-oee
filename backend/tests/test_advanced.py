@@ -1,12 +1,12 @@
 """Расширения: неполная смена (NO_SIGNAL), сравнение станков, замедленные циклы, автоимпорт, весь advanced."""
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
-
 from app.config import PROJECT_ROOT
 from app.importer import import_path
 from app.stop_service import classify_shift_keys
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
 from tests.conftest import FIXTURES_DIR, S01_DIR
 
 S10_DIR = FIXTURES_DIR / "S10"
@@ -54,7 +54,11 @@ def test_slow_cycles_explain_performance_loss(client: TestClient) -> None:
     assert r["lost_seconds"] == 2400 == r["performance_loss_s"]  # вся потеря производительности S01
     assert r["lost_pieces_equiv"] == 160
     assert [(p["start"][11:16], p["end"][11:16], p["cycles"]) for p in r["periods"]] == [
-        ("08:43", "09:23", 60), ("10:52", "11:32", 60), ("12:59", "13:39", 60), ("14:59", "15:39", 60)]
+        ("08:43", "09:23", 60),
+        ("10:52", "11:32", 60),
+        ("12:59", "13:39", 60),
+        ("14:59", "15:39", 60),
+    ]
 
     strict = client.get("/api/shifts/S01/slow-cycles?ratio=1.5").json()
     assert strict["slow_cycles_count"] == 0

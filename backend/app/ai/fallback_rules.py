@@ -13,27 +13,65 @@ from app.ai.types import ClassificationResult, StopContext
 # Шаблоны по категориям. \b в Python работает и для кириллицы.
 _PATTERNS: dict[str, tuple[str, ...]] = {
     "поломка": (
-        r"давлени", r"\bтеч[ьи]", r"утечк", r"авари", r"защит", r"гидр", r"насос", r"датчик",
-        r"нагрев", r"перегрев", r"неисправ", r"поломк", r"сломал", r"ремонт", r"отказ\w*\s+(?:оборуд|узл|привод)",
-        r"замыкани", r"обрыв",
+        r"давлени",
+        r"\bтеч[ьи]",
+        r"утечк",
+        r"авари",
+        r"защит",
+        r"гидр",
+        r"насос",
+        r"датчик",
+        r"нагрев",
+        r"перегрев",
+        r"неисправ",
+        r"поломк",
+        r"сломал",
+        r"ремонт",
+        r"отказ\w*\s+(?:оборуд|узл|привод)",
+        r"замыкани",
+        r"обрыв",
     ),
     "переналадка": (
-        r"режим\w*\s+настройк", r"\bнастройк", r"наладк", r"переналад", r"смен\w*\s+форм", r"друг\w*\s+форм",
-        r"постав\w*\s+\w*\s*форм", r"первый\s+отлив", r"пробн\w*\s+отлив", r"смен\w*\s+издели",
+        r"режим\w*\s+настройк",
+        r"\bнастройк",
+        r"наладк",
+        r"переналад",
+        r"смен\w*\s+форм",
+        r"друг\w*\s+форм",
+        r"постав\w*\s+\w*\s*форм",
+        r"первый\s+отлив",
+        r"пробн\w*\s+отлив",
+        r"смен\w*\s+издели",
     ),
     "ожидание сырья": (
-        r"бункер", r"гранул", r"материал", r"сырь", r"подвез", r"подвоз", r"нет\s+пластик",
+        r"бункер",
+        r"гранул",
+        r"материал",
+        r"сырь",
+        r"подвез",
+        r"подвоз",
+        r"нет\s+пластик",
     ),
     "иное": (
-        r"\bтар[ауы]?\b", r"\bотк\b", r"пересчит", r"организац", r"собрани", r"уборк", r"инструктаж",
-        r"обед", r"нет\s+оператор",
+        r"\bтар[ауы]?\b",
+        r"\bотк\b",
+        r"пересчит",
+        r"организац",
+        r"собрани",
+        r"уборк",
+        r"инструктаж",
+        r"обед",
+        r"нет\s+оператор",
     ),
 }
 
 # Фразы, которые сами по себе ничего не объясняют
 _UNINFORMATIVE = (
-    r"подробност\w*\s+(?:в\s+журнале\s+)?нет", r"нет\s+подробност", r"без\s+подробност",
-    r"причин\w*\s+не\s+указ", r"нет\s+данных",
+    r"подробност\w*\s+(?:в\s+журнале\s+)?нет",
+    r"нет\s+подробност",
+    r"без\s+подробност",
+    r"причин\w*\s+не\s+указ",
+    r"нет\s+данных",
 )
 
 # Предложения с отрицанием не используются как довод («Связь с аварией не подтверждена»)
@@ -64,7 +102,7 @@ def classify_text(text: str | None) -> TextVerdict:
     lowered = text.lower()
     uninformative = any(re.search(p, lowered) for p in _UNINFORMATIVE)
 
-    scores = {category: 0 for category in _PATTERNS}
+    scores = dict.fromkeys(_PATTERNS, 0)
     for sentence in _sentences(text):
         if any(re.search(n, sentence) for n in _NEGATION):
             continue
@@ -96,7 +134,10 @@ class EvidenceAssessment:
     @property
     def conflict(self) -> bool:
         return bool(
-            self.message and self.note and self.message.category and self.note.category
+            self.message
+            and self.note
+            and self.message.category
+            and self.note.category
             and self.message.category != self.note.category
         )
 
@@ -124,14 +165,18 @@ def _quote_note(ctx: StopContext) -> str:
 
 def clarification_question(ctx: StopContext, a: EvidenceAssessment, category: str) -> str:
     if a.conflict:
-        return (f"Сообщение станка указывает на «{a.message.category}», а заметка мастера — на «{a.note.category}». "
-                f"Какая причина остановки {ctx.record_id} верна?")
+        return (
+            f"Сообщение станка указывает на «{a.message.category}», а заметка мастера — на «{a.note.category}». "
+            f"Какая причина остановки {ctx.record_id} верна?"
+        )
     if ctx.note is None:
         return f"Заметки мастера по остановке {ctx.record_id} нет. Подтвердите причину: «{category}»?"
     if not ctx.messages:
         return f"Сообщения станка по остановке {ctx.record_id} нет. Подтвердите причину: «{category}»?"
-    return (f"Заметка {ctx.note.record_id} не объясняет причину. Что произошло во время остановки "
-            f"{ctx.record_id}? Предварительно — «{category}».")
+    return (
+        f"Заметка {ctx.note.record_id} не объясняет причину. Что произошло во время остановки "
+        f"{ctx.record_id}? Предварительно — «{category}»."
+    )
 
 
 def classify_by_rules(ctx: StopContext) -> ClassificationResult:
@@ -167,8 +212,10 @@ def classify_by_rules(ctx: StopContext) -> ClassificationResult:
     facts = facts[0].upper() + facts[1:]
 
     if a.conflict:
-        verdict = (f"записи противоречат друг другу; заметка мастера указывает на {_REASON_PHRASE[category]}, "
-                   f"поэтому предварительно — «{category}»")
+        verdict = (
+            f"записи противоречат друг другу; заметка мастера указывает на {_REASON_PHRASE[category]}, "
+            f"поэтому предварительно — «{category}»"
+        )
     elif msg_cat or note_cat:
         verdict = f"это указывает на {_REASON_PHRASE[category]} — «{category}»"
     else:

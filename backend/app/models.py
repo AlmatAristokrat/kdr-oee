@@ -203,9 +203,7 @@ class StopClassification(Base):
     __tablename__ = "stop_classifications"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    stop_record_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("state_intervals.record_id", ondelete="CASCADE")
-    )
+    stop_record_id: Mapped[str] = mapped_column(String(64), ForeignKey("state_intervals.record_id", ondelete="CASCADE"))
     category: Mapped[str] = mapped_column(String(32))
     confidence: Mapped[float] = mapped_column(Float)
     explanation: Mapped[str] = mapped_column(Text)
@@ -227,9 +225,7 @@ class MasterDecision(Base):
     __tablename__ = "master_decisions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    stop_record_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("state_intervals.record_id", ondelete="CASCADE")
-    )
+    stop_record_id: Mapped[str] = mapped_column(String(64), ForeignKey("state_intervals.record_id", ondelete="CASCADE"))
     category: Mapped[str] = mapped_column(String(32))
     comment: Mapped[str | None] = mapped_column(Text)
     author: Mapped[str] = mapped_column(String(128), default="мастер")

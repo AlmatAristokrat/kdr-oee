@@ -15,13 +15,13 @@ log = logging.getLogger(__name__)
 
 PROTOTYPES: dict[str, str] = {
     "поломка": "поломка, неисправность оборудования или формы, авария, утечка, течь, "
-               "падение давления в контуре, защита гидронасоса, отказ датчика, перегрев, гидравлика",
+    "падение давления в контуре, защита гидронасоса, отказ датчика, перегрев, гидравлика",
     "переналадка": "переналадка, смена формы или изделия, настройка режима, первый отлив, "
-                   "замена оснастки, техническое обслуживание, пуск после ремонта",
+    "замена оснастки, техническое обслуживание, пуск после ремонта",
     "ожидание сырья": "ожидание сырья, нет гранулы или материала, низкий уровень в бункере, "
-                      "ждали подвоз материала, закончилась упаковка, нет транспорта",
+    "ждали подвоз материала, закончилась упаковка, нет транспорта",
     "иное": "иное, организационная причина, пересчёт тары, проверка ОТК, остановка с панели, "
-            "автоматический цикл прерван, подробностей в журнале нет",
+    "автоматический цикл прерван, подробностей в журнале нет",
 }
 
 CATEGORY_HINTS: dict[str, str] = {
@@ -37,14 +37,10 @@ _PROTOTYPE_CACHE: dict[tuple[str, str], dict[str, list[float]]] = {}
 
 
 def embeddings_available(settings: Settings) -> bool:
-    return bool(
-        settings.embeddings_base_url
-        and settings.embeddings_api_key
-        and settings.embeddings_model
-    )
+    return bool(settings.embeddings_base_url and settings.embeddings_api_key and settings.embeddings_model)
 
 
-def _client(settings: Settings):  # noqa: ANN202 — тип клиента не нужен снаружи
+def _client(settings: Settings):
     import openai
 
     return openai.OpenAI(
@@ -55,12 +51,12 @@ def _client(settings: Settings):  # noqa: ANN202 — тип клиента не 
     )
 
 
-def _embed(client, model: str, texts: list[str]) -> list[list[float]]:  # noqa: ANN001
+def _embed(client, model: str, texts: list[str]) -> list[list[float]]:
     response = client.embeddings.create(model=model, input=texts)
     return [item.embedding for item in response.data]
 
 
-def _prototype_vectors(client, settings: Settings) -> dict[str, list[float]]:  # noqa: ANN001
+def _prototype_vectors(client, settings: Settings) -> dict[str, list[float]]:
     key = (settings.embeddings_base_url, settings.embeddings_model)
     if key not in _PROTOTYPE_CACHE:
         names = list(PROTOTYPES)
@@ -85,9 +81,7 @@ def _stop_text(ctx: StopContext) -> str:
     return ". ".join(parts) or "Остановка без записей"
 
 
-def classify_by_embeddings(
-    ctx: StopContext, settings: Settings
-) -> ClassificationResult | None:
+def classify_by_embeddings(ctx: StopContext, settings: Settings) -> ClassificationResult | None:
     """Вернуть результат или None, если эмбеддинги недоступны/неуверены."""
     if not embeddings_available(settings):
         return None
@@ -95,7 +89,7 @@ def classify_by_embeddings(
         client = _client(settings)
         prototypes = _prototype_vectors(client, settings)
         [vector] = _embed(client, settings.embeddings_model, [_stop_text(ctx)])
-    except Exception as exc:  # noqa: BLE001 — сеть/ключ: спокойно уходим в правила
+    except Exception as exc:
         log.warning("Эмбеддинги недоступны для %s: %s — используются правила", ctx.record_id, exc)
         return None
 

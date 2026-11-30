@@ -83,8 +83,11 @@ def _payload(model: type[BaseModel], event: EventIn) -> Any:
 def _open_interval(session: Session, shift: models.Shift) -> models.StateInterval | None:
     return session.scalar(
         select(models.StateInterval)
-        .where(models.StateInterval.machine_id == shift.machine_id, models.StateInterval.shift_id == shift.shift_id,
-               models.StateInterval.end.is_(None))
+        .where(
+            models.StateInterval.machine_id == shift.machine_id,
+            models.StateInterval.shift_id == shift.shift_id,
+            models.StateInterval.end.is_(None),
+        )
         .order_by(models.StateInterval.start.desc())
     )
 
@@ -107,8 +110,16 @@ def _apply_state(session: Session, shift: models.Shift, event: EventIn) -> bool:
     record_id = p.record_id or f"{shift.shift_id}-EV-{int(event.time.timestamp())}"
     interval = session.get(models.StateInterval, record_id)
     if interval is None:
-        session.add(models.StateInterval(record_id=record_id, machine_id=shift.machine_id, shift_id=shift.shift_id,
-                                         start=event.time, end=p.end, state=p.state))
+        session.add(
+            models.StateInterval(
+                record_id=record_id,
+                machine_id=shift.machine_id,
+                shift_id=shift.shift_id,
+                start=event.time,
+                end=p.end,
+                state=p.state,
+            )
+        )
     else:  # повтор того же события — идемпотентно
         interval.start, interval.end, interval.state = event.time, p.end, p.state
     return closed_stop or (p.state == "STOP" and p.end is not None)
@@ -116,30 +127,56 @@ def _apply_state(session: Session, shift: models.Shift, event: EventIn) -> bool:
 
 def _apply_cycle(session: Session, shift: models.Shift, event: EventIn) -> None:
     p = _payload(CyclePayload, event)
-    session.merge(models.Cycle(machine_id=shift.machine_id, shift_id=shift.shift_id, cycle_no=p.cycle_no,
-                               end=event.time, duration_s=p.duration_s, produced=p.produced))
+    session.merge(
+        models.Cycle(
+            machine_id=shift.machine_id,
+            shift_id=shift.shift_id,
+            cycle_no=p.cycle_no,
+            end=event.time,
+            duration_s=p.duration_s,
+            produced=p.produced,
+        )
+    )
 
 
 def _apply_message(session: Session, shift: models.Shift, event: EventIn) -> None:
     p = _payload(MessagePayload, event)
-    session.merge(models.MachineMessage(record_id=p.record_id, machine_id=shift.machine_id, shift_id=shift.shift_id,
-                                        time=event.time, text=p.message))
+    session.merge(
+        models.MachineMessage(
+            record_id=p.record_id, machine_id=shift.machine_id, shift_id=shift.shift_id, time=event.time, text=p.message
+        )
+    )
 
 
 def _apply_note(session: Session, shift: models.Shift, event: EventIn) -> None:
     p = _payload(NotePayload, event)
     if p.end <= p.start:
         raise EventError("Заметка: end должен быть позже start")
-    session.merge(models.MasterNote(record_id=p.record_id, machine_id=shift.machine_id, shift_id=shift.shift_id,
-                                    start=p.start, end=p.end, text=p.comment))
+    session.merge(
+        models.MasterNote(
+            record_id=p.record_id,
+            machine_id=shift.machine_id,
+            shift_id=shift.shift_id,
+            start=p.start,
+            end=p.end,
+            text=p.comment,
+        )
+    )
 
 
 def _apply_quality(session: Session, shift: models.Shift, event: EventIn) -> None:
     p = _payload(QualityPayload, event)
     if p.rejected > p.produced:
         raise EventError("Брак больше выпуска")
-    session.merge(models.QualityReport(machine_id=shift.machine_id, shift_id=shift.shift_id,
-                                       scope=p.scope, produced=p.produced, rejected=p.rejected))
+    session.merge(
+        models.QualityReport(
+            machine_id=shift.machine_id,
+            shift_id=shift.shift_id,
+            scope=p.scope,
+            produced=p.produced,
+            rejected=p.rejected,
+        )
+    )
 
 
 def apply_event(session: Session, event: EventIn) -> bool:
@@ -182,8 +219,11 @@ def latest_time(session: Session, shift: models.Shift) -> datetime:
     candidates = [
         session.scalar(select(func.max(models.StateInterval.start)).where(of_shift)),
         session.scalar(select(func.max(models.StateInterval.end)).where(of_shift)),
-        session.scalar(select(func.max(models.Cycle.end)).where(
-            models.Cycle.machine_id == shift.machine_id, models.Cycle.shift_id == shift.shift_id)),
+        session.scalar(
+            select(func.max(models.Cycle.end)).where(
+                models.Cycle.machine_id == shift.machine_id, models.Cycle.shift_id == shift.shift_id
+            )
+        ),
     ]
     known = [c for c in candidates if c is not None]  # func.max сохраняет тип UTCDateTime — время aware
     return max(known) if known else shift.start
@@ -197,11 +237,14 @@ def live_metrics(session: Session, shift: models.Shift, as_of: datetime) -> dict
         current = None  # последний интервал уже закрыт (например, после END)
     produced, cycles_count = session.execute(
         select(func.coalesce(func.sum(models.Cycle.produced), 0), func.count()).where(
-            models.Cycle.machine_id == shift.machine_id, models.Cycle.shift_id == shift.shift_id,
-            models.Cycle.end <= as_of)
+            models.Cycle.machine_id == shift.machine_id,
+            models.Cycle.shift_id == shift.shift_id,
+            models.Cycle.end <= as_of,
+        )
     ).one()
-    by_state = {state: _clipped_seconds([s for s in spans if s.state == state], as_of)
-                for state in ("RUN", "STOP", "NO_SIGNAL")}
+    by_state = {
+        state: _clipped_seconds([s for s in spans if s.state == state], as_of) for state in ("RUN", "STOP", "NO_SIGNAL")
+    }
     worked = by_state["RUN"] + by_state["STOP"]
     return {
         "machine_id": shift.machine_id,
@@ -241,7 +284,7 @@ class ConnectionManager:
         for ws in list(self._subscribers[shift_id]):
             try:
                 await ws.send_json(message)
-            except Exception:  # noqa: BLE001 — клиент отключился
+            except Exception:
                 dead.append(ws)
         for ws in dead:
             self.disconnect(shift_id, ws)

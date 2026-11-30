@@ -17,7 +17,7 @@ SYSTEM_PROMPT = f"""Ты помогаешь мастеру смены на за�
 По двум исходным записям — сообщению контроллера станка и заметке мастера — определи вероятную причину остановки.
 
 Категории (выбери ровно одну, пиши точно так же):
-{chr(10).join(f'- {name} — {definition}' for name, definition in CATEGORY_DEFINITIONS.items())}
+{chr(10).join(f"- {name} — {definition}" for name, definition in CATEGORY_DEFINITIONS.items())}
 
 Правила:
 1. Опирайся только на переданные записи, ничего не додумывай.
@@ -51,8 +51,9 @@ def build_user_prompt(ctx: StopContext) -> str:
     else:
         lines.append("Сообщение станка: нет.")
     if ctx.note:
-        lines.append(f"Заметка мастера {ctx.note.record_id} ({fmt_hm(ctx.note.start)}–{fmt_hm(ctx.note.end)}): "
-                     f"«{ctx.note.text}»")
+        lines.append(
+            f"Заметка мастера {ctx.note.record_id} ({fmt_hm(ctx.note.start)}–{fmt_hm(ctx.note.end)}): «{ctx.note.text}»"
+        )
     else:
         lines.append("Заметка мастера: нет.")
     return "\n".join(lines)

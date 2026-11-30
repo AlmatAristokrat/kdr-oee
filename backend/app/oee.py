@@ -158,7 +158,7 @@ def minutes_by_reason(
     as_of: datetime | None = None,
 ) -> tuple[dict[str, float], float]:
     """Минуты простоя по итоговой категории остановки. Возвращает (4 категории, неклассифицировано)."""
-    result = {c: 0.0 for c in CATEGORIES}
+    result = dict.fromkeys(CATEGORIES, 0.0)
     unclassified = 0.0
     for stop in stops:
         minutes = span_seconds(stop, as_of) / 60
