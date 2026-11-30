@@ -54,41 +54,58 @@ backend/app/
 
 ## Запуск локально
 
-Нужен Python 3.11+. Команды выполняются из корня репозитория:
+Нужны `uv`, Node 20+ и [Task](https://taskfile.dev) 3.x. Остальное ставит `task setup`.
 
 ```bash
-python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
-cp .env.example .env && (cd backend && python -m app.importer data/basic/S01)
-cd backend && uvicorn app.main:app --reload --port 8000
+task setup     # .env из примера + зависимости бэкенда (uv), фронтенда и кодогенератора
+task dev       # API на :8000 и экран на :5173
 ```
 
-Ссылки после запуска:
-- Swagger: <http://localhost:8000/docs>
-- проверка сервиса: <http://localhost:8000/api/health>
+Экран: <http://localhost:5173> — сразу S01 с OEE **76,00 %**: эталонная смена `data/seed/S01`
+трекается в git и грузится при старте, если БД пустая. Swagger — <http://localhost:8000/docs>,
+проверка — <http://localhost:8000/api/health>.
 
-На Ubuntu/Debian без модуля venv сначала выполните `sudo apt install python3-venv`.
-
-Фронтенд запускается вторым терминалом:
+То же самое без `task`:
 
 ```bash
-cd frontend && npm install && npm run dev
+cp .env.example .env
+uv sync                                          # при желании: python3 -m venv .venv && .venv/bin/pip install .
+(cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000)
+(cd frontend && npm install && npm run dev)      # второй терминал
 ```
 
-Экран откроется на <http://localhost:5173>. Адрес API по умолчанию — `http://localhost:8000`,
-при необходимости задаётся через `VITE_API_URL` (см. [frontend/README.md](frontend/README.md)).
+Адрес API по умолчанию — `http://localhost:8000`; переопределяется через `VITE_API_URL`
+(см. [frontend/README.md](frontend/README.md)). Файлы кейса распаковываются в `data/`
+(см. [data/README.md](data/README.md)) — кроме эталонного `data/seed/S01`, он уже в репозитории.
 
-Файлы кейса нужно распаковать в `data/` (см. [data/README.md](data/README.md)). В git папка не попадает.
+## Разработка
 
-Тесты (около 20 с) проходят и на чистом клоне: копии S01 и S10 лежат в `backend/tests/fixtures`.
+| Задача | Что делает |
+|---|---|
+| `task check` | приёмка: ruff + oxlint + tsc, pytest, проверка актуальности OpenAPI-клиента, сборка |
+| `task test` | pytest (без сети и без ключей) |
+| `task test-llm` | тесты с живым вызовом модели (нужен ключ в `.env`) |
+| `task gen` | перегенерировать `openapi.json` и `frontend/src/api/gen` |
+| `task seed` | перезагрузить эталонную S01 |
+| `task fmt` / `task lint` / `task typecheck` | форматирование, линтеры, mypy |
+| `task demo` | поднять API и экран для защиты |
 
-```bash
-cd backend && pytest -q
-```
+**Контракт фронтенда и бэкенда.** У каждой ручки явный `operation_id`. `python -m app.cli.openapi`
+выгружает схему в `openapi.json`, а `tools/codegen` (hey-api) генерирует типы и SDK в
+`frontend/src/api/gen`. Руками эти файлы не правят: `task check` падает, если клиент устарел.
+Кодогенератор вынесен в отдельный пакет, потому что инструменты пока требуют `typescript@5`,
+а приложение собрано на `typescript@7` — см. `tools/codegen/package.json`.
+
+Версия интерпретатора зафиксирована в `.python-version` (3.12): описание ответа 422 в OpenAPI
+берётся из `HTTPStatus.phrase`, а в Python 3.13 строку переименовали — без пина схема
+разъезжалась между машинами.
+
+Тесты проходят и на чистом клоне: копии S01 и S10 лежат в `backend/tests/fixtures`.
 
 ## Запуск через Docker
 
 ```bash
-cp .env.example .env            # при необходимости вписать ключ LLM и AUTO_IMPORT_ON_START=true
+cp .env.example .env            # при необходимости вписать ключ LLM
 docker compose up --build
 ```
 
@@ -97,7 +114,7 @@ docker compose up --build
 - фронтенд ходит в `/api` и `/ws` на том же origin, nginx проксирует их в `backend:8000`;
 - `./data` монтируется в контейнер только для чтения;
 - БД SQLite лежит в томе `oee-db` и переживает перезапуски;
-- если `AUTO_IMPORT_ON_START=true`, а БД пустая, при старте загружается `AUTO_IMPORT_PATH` (по умолчанию `data/basic/S01`);
+- если `AUTO_IMPORT_ON_START=true` (по умолчанию), а БД пустая, при старте загружается `AUTO_IMPORT_PATH` — эталонная смена `data/seed/S01`;
 - чистый демо-стенд: `docker compose down -v && docker compose up --build`.
 
 ## Загрузка данных
@@ -186,7 +203,7 @@ curl -s -X POST localhost:8000/api/stops/S01-D0/decision -H "Content-Type: appli
 Эмулятор (дополнительное задание) воспроизводит S01 в ускоренном времени. События видно в ответах API и в WebSocket `/ws/shifts/S01`.
 
 ```bash
-cd backend && python -m app.emulator data/basic/S01 --speed 600   # смена ≈ 48 с
+cd backend && python -m app.emulator data/seed/S01 --speed 600   # смена ≈ 48 с
 ```
 
 ## Допущения
