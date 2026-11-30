@@ -9,11 +9,17 @@ SQLite и PostgreSQL в одном состоянии.
 """
 
 import argparse
+import logging
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import inspect
 
-from app.config import PROJECT_ROOT
+from app.config import PROJECT_ROOT, get_settings
+from app.db import make_engine
+
+log = logging.getLogger(__name__)
 
 BACKEND_DIR = PROJECT_ROOT / "backend"
 ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
@@ -31,8 +37,26 @@ def upgrade(revision: str = "head") -> None:
 
 
 def upgrade_head() -> None:
-    """Применить все миграции — вызывается из lifespan приложения."""
-    upgrade("head")
+    """Применить все миграции — вызывается из lifespan приложения.
+
+    База, созданная до Alembic (`create_all` работал и раньше), приходит без `alembic_version`,
+    и `upgrade` падает на «table already exists». Поэтому такую схему сначала помечаем
+    baseline-ревизией и только потом доводим до head.
+    """
+    config = alembic_config()
+    engine = make_engine(get_settings().resolved_database_url)
+    try:
+        with engine.connect() as connection:
+            tables = set(inspect(connection).get_table_names())
+    finally:
+        engine.dispose()
+
+    legacy = bool(tables - {"alembic_version"}) and "alembic_version" not in tables
+    if legacy:
+        base = ScriptDirectory.from_config(config).get_base()
+        log.warning("Схема есть, alembic_version отсутствует — ставлю baseline %s", base)
+        command.stamp(config, base)
+    command.upgrade(config, "head")
 
 
 def downgrade(revision: str = "-1") -> None:

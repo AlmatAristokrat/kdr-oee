@@ -85,11 +85,13 @@ tasks:
       - '{{.PY}} -m app.cli.migrate check'
 
   schema-check:
-    desc: Миграции применяются, модели им соответствуют
+    desc: Миграции применяются на чистой БД, модели им соответствуют
     dir: backend
     cmds:
-      - '{{.PY}} -m app.cli.migrate upgrade'
-      - '{{.PY}} -m app.cli.migrate check'
+      # Своя временная база: проверка не зависит от того, что лежит в oee.db разработчика
+      - 'DATABASE_URL=sqlite:///./.schema-check.db {{.PY}} -m app.cli.migrate upgrade'
+      - 'DATABASE_URL=sqlite:///./.schema-check.db {{.PY}} -m app.cli.migrate check'
+      - rm -f .schema-check.db .schema-check.db-wal .schema-check.db-shm
 
   db-reset:
     desc: Удалить локальную SQLite-базу (схема и данные создадутся заново)
