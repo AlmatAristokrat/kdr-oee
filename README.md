@@ -109,13 +109,14 @@ cp .env.example .env            # при необходимости вписат
 docker compose up --build
 ```
 
-- фронтенд: <http://localhost:8080>
-- API и Swagger: <http://localhost:8000/docs>
-- фронтенд ходит в `/api` и `/ws` на том же origin, nginx проксирует их в `backend:8000`;
-- `./data` монтируется в контейнер только для чтения;
-- БД SQLite лежит в томе `oee-db` и переживает перезапуски;
-- если `AUTO_IMPORT_ON_START=true` (по умолчанию), а БД пустая, при старте загружается `AUTO_IMPORT_PATH` — эталонная смена `data/seed/S01`;
-- чистый демо-стенд: `docker compose down -v && docker compose up --build`.
+- фронтенд: <http://localhost:8080>, API и Swagger: <http://localhost:8000/docs>;
+- в стенде — то, что будет на площадке: **PostgreSQL**, **RabbitMQ**, воркер шины и фронтенд.
+  Локальный `task dev` работает на SQLite без внешних сервисов;
+- консоль RabbitMQ: <http://localhost:15672> (oee / пароль из `RABBITMQ_PASSWORD`, по умолчанию `oee`);
+- схема применяется миграциями при старте бэкенда; `./data` монтируется только для чтения;
+- если `AUTO_IMPORT_ON_START=true`, а БД пустая, при старте загружается `AUTO_IMPORT_PATH` —
+  эталонная смена `data/seed/S01`;
+- чистый стенд: `docker compose down -v && docker compose up --build`.
 
 ## Загрузка данных
 
@@ -205,6 +206,24 @@ curl -s -X POST localhost:8000/api/stops/S01-D0/decision -H "Content-Type: appli
 ```bash
 cd backend && python -m app.emulator data/seed/S01 --speed 600   # смена ≈ 48 с
 ```
+
+То же самое без терминала — кнопкой на экране: `POST /api/simulate?shift_id=S01&speed=600`
+запускает эмулятор на сервере, а `GET /api/simulate` показывает, идёт ли прогон. Второй
+одновременный запуск получает `409`.
+
+### Шина событий
+
+По умолчанию `EVENT_BUS=none`: событие принимается и применяется в процессе API — демо не зависит
+от брокера. С `EVENT_BUS=rabbitmq` роли расходятся (`docs/adr/0004`):
+
+```
+эмулятор/шлюз → oee.events (topic)   → oee.ingest → app.worker → БД
+                                     app.worker → oee.stream (fanout) → каждый процесс API → WebSocket
+```
+
+Это то, что даёт несколько воркеров uvicorn без потери событий и отдельный масштабируемый приём.
+Идемпотентность приёма (`docs/adr/0006`) заменяет таблицу дедупликации: повторная доставка безопасна.
+Отклонённое событие уходит в `oee.ingest.dlq`, а не теряется.
 
 ## Допущения
 
