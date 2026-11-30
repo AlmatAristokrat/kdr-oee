@@ -60,31 +60,33 @@ Go-специфичные части заменены на конвенции Fa
 
 | Поток | Файлы | Работа | Критерий приёмки |
 |---|---|---|---|
-| A. Числа | `app/modules/shifts/{schemas,domain}.py`, `app/api/shifts.py` | `pct()` → 4 знака (формат ответов); отдельные поля `*_raw` не округляются | A/P/Q/OEE совпадают с эталоном до 4 знаков |
+| A. Числа | `app/schemas.py`, `app/oee.py`, `app/api/shifts.py` | `pct()` → 4 знака (формат ответов); отдельные поля `*_raw` не округляются | A/P/Q/OEE совпадают с эталоном до 4 знаков |
 | B. ИИ | `app/ai/*`, `app/stop_service.py`, `app/queries.py` | кеш классификаций по `input_hash` (не «последняя строка»); лексикон правил (`оснастк`, `биг-бэг`, `привез`, `пробн\w* детал`); «нет ключевого слова» ≠ «нет информации»; калибровка уверенности | 24/24 остановки без LLM; после прогона эмулятора `S01-D0` не просит уточнения |
 | C. Приём | `app/events.py`, `app/api/events.py`, `app/db.py`, `app/main.py` | идемпотентный повтор `state` (сейчас 422); `WAL`+`busy_timeout`+`pool_pre_ping`; `IntegrityError→409`, `OperationalError→503` | повтор события → 200; параллельный импорт+поток не даёт 500 |
 
 Тесты: корпус парафразов (S11/S12-подобные формулировки) в `tests/test_ai_paraphrase.py`.
 
-### Волна 2. Архитектура: ядро и модули (последовательно, ~6 ч)
+### Волна 2. Архитектура: точечная правка, без дробления (~2 ч)
 
-Структура — в `docs/ARCHITECTURE.md`. Порядок строго такой, после каждого шага `task test`:
+Проект — 14 эндпоинтов, 12 таблиц, ~3,9 тыс. строк бэкенда, один экран. Раскладка «по слоям,
+имена по домену» уже читается за 10 минут; `modules/<домен>` из шести пакетов дал бы 24 файла
+по ~150 строк и добавил навигацию, но не понимание. Поэтому **вместо дробления — четыре правки**:
 
-1. `app/core/` — `config, db, logging, errors, security, bus, clock, ids`. Без бизнес-знаний.
-2. `app/dependencies.py` — `Annotated`-алиасы (`SessionDep`, `ClassifierDep`, `ApiKeyDep`), вместо самописного контейнера;
-   все эндпоинты переводятся со старого `= Depends(get_session)` на алиасы.
-3. `app/modules/shifts|stops|imports|analytics|ingest|ai` — срез `router.py → service.py → queries.py`,
-   `schemas.py` локально; классы-репозитории не вводим (единица работы — `Session`).
-   `oee.py`/`matching.py` остаются чистыми и переезжают в `modules/shifts/domain.py`
-   и `modules/ingest/matching.py` **без изменения логики**.
-4. Порты и адаптеры ИИ: `modules/ai/ports.py` (`Classifier`, `EvidenceAssessor`), адаптеры
-   `rules.py`, `embeddings.py`, `llm.py`, `chain.py` (порядок + фолбэк + метрики).
-5. `app/routers.py` собирает `include_router`; `main.py` остаётся фабрикой приложения.
-6. ADR в `docs/adr/`: 0001 SQLite→Postgres, 0002 NO_SIGNAL, 0003 кеш по хешу, 0004 шина событий,
-   0005 порты ИИ, 0006 идемпотентность приёма.
+1. `app/schemas/` — пакет вместо файла на 337 строк: `common.py` (`pct`, общие типы),
+   `shifts.py`, `stops.py`, `imports.py`, `events.py`; `__init__.py` реэкспортирует
+   (`from app.schemas import ShiftSummary` не меняется — импорты не правим).
+2. `SessionDep = Annotated[Session, Depends(get_session)]` в `app/dependencies.py` и
+   `Annotated[..., Query(...)]` для параметров: убирает повтор из 12 сигнатур, официальный стиль.
+3. `tests/unit/test_layering.py` — один AST-тест: `oee.py`, `matching.py`, `ai/fallback_rules.py`
+   не импортируют `fastapi`/`sqlalchemy`/`httpx`. Вместо `import-linter`: без новой зависимости.
+4. `ai/__init__.py` экспортирует только `classify_stop`, `ClassificationResult`, `StopContext` —
+   единственная подсистема, где поверхность стоит закреплять.
 
-**Готово, когда:** ни один срез не импортирует `queries.py` другого среза; `app/core` не импортирует `modules`;
-`task test` зелёный; поведение демо идентично (диффом ответов API до/после).
+**Не делаем:** `modules/`, `core/`, репозитории, DI-контейнер, `ports.py` (порт уже есть —
+аргумент `llm_call`), import-linter, async SQLAlchemy (ADR 0007).
+
+**Готово, когда:** `task check` зелёный, поведение демо идентично (диффом ответов API), ни один
+файл в `app/` не вырос, тест слоёв проходит.
 
 ### Волна 3. Инфраструктура: PostgreSQL и RabbitMQ (~7 ч, новые файлы и compose)
 
@@ -125,8 +127,6 @@ Go-специфичные части заменены на конвенции Fa
 4. Docker: non-root, `HEALTHCHECK`, `.dockerignore`, пиннинг версий; `deploy/docker-compose.prod.yml`.
 5. README-раздел «перенос журналов заказчика»: таблица соответствия колонок, `dry-run` импорта,
    backup/restore PostgreSQL (`pg_dump`), кто и как вносит новые данные.
-6. `import-linter`: публичная поверхность `modules/<домен>/__init__.py` (`__all__`) + контракты
-   `independence` и `layers` в CI — границы модулей проверяются, а не только описаны.
 
 ### Волна 5. Фронтенд (~6 ч, 2 потока)
 
