@@ -25,6 +25,8 @@ jobs:
       - uses: arduino/setup-task@v2
         with:
           version: 3.x
+          # Без токена экшен дёргает api.github.com анонимно и упирается в лимит на общем IP раннера
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Конфигурация
         run: cp .env.example .env
