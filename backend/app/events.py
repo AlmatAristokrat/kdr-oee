@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import models
-from app.queries import get_shift, load_states, to_spans
+from app.queries import ConflictError, get_shift, load_states, to_spans
 
 log = logging.getLogger(__name__)
 
@@ -92,24 +92,45 @@ def _open_interval(session: Session, shift: models.Shift) -> models.StateInterva
     )
 
 
+def _out_of_order(record_id: str, event: EventIn, current: models.StateInterval) -> ConflictError:
+    """Событие старше начала открытого интервала — это не «плохой payload», а конфликт порядка (409)."""
+    return ConflictError(
+        f"Событие {record_id} ({event.time.isoformat()}) относится ко времени до последней смены состояния "
+        f"{current.record_id} ({current.start.isoformat()})"
+    )
+
+
 def _apply_state(session: Session, shift: models.Shift, event: EventIn) -> bool:
-    """Возвращает True, если закрылась остановка STOP (её можно классифицировать)."""
+    """Возвращает True, если закрылась остановка STOP (её можно классифицировать).
+
+    Шлюзы (OPC UA / EUROMAP 77) доставляют события «как минимум один раз» и повторяют их при сбое,
+    поэтому повтор с тем же состоянием и тем же началом — не ошибка: он ничего не меняет и не
+    запускает повторную классификацию (changed=False). Событие, которое действительно относится ко
+    времени до последней смены состояния, отклоняется как конфликт (409), а не как невалидный payload (422).
+    Конец интервала в сравнении не участвует: закрытый позже интервал остаётся повтором того же события.
+    """
     p = _payload(StatePayload, event)
-    closed_stop = False
+    record_id = p.record_id or f"{shift.shift_id}-EV-{int(event.time.timestamp())}"
+    existing = session.get(models.StateInterval, record_id)
+    if existing is not None and existing.state == p.state and existing.start == event.time:
+        # идемпотентный повтор (тот же record_id, состояние и начало): ничего не пишем и не классифицируем
+        return False
+
     current = _open_interval(session, shift)
-    if current is not None and current.record_id != p.record_id:
+    closed_stop = False
+    if current is not None and current.record_id != record_id:
         if event.time <= current.start:
-            raise EventError(f"Время {event.time.isoformat()} не позже начала открытого интервала {current.record_id}")
+            # и новый интервал в прошлом, и устаревшая правка уже записанного — равнозначно нарушению порядка
+            raise _out_of_order(record_id, event, current)
         current.end = event.time
         closed_stop = current.state == "STOP"
+
     if p.state == "END":
         return closed_stop
 
     if p.end is not None and p.end <= event.time:
         raise EventError("payload.end должен быть позже time")
-    record_id = p.record_id or f"{shift.shift_id}-EV-{int(event.time.timestamp())}"
-    interval = session.get(models.StateInterval, record_id)
-    if interval is None:
+    if existing is None:
         session.add(
             models.StateInterval(
                 record_id=record_id,
@@ -120,8 +141,8 @@ def _apply_state(session: Session, shift: models.Shift, event: EventIn) -> bool:
                 state=p.state,
             )
         )
-    else:  # повтор того же события — идемпотентно
-        interval.start, interval.end, interval.state = event.time, p.end, p.state
+    else:  # запись уже есть, но данные другие — правим, если не ушли в прошлое
+        existing.start, existing.end, existing.state = event.time, p.end, p.state
     return closed_stop or (p.state == "STOP" and p.end is not None)
 
 
@@ -180,7 +201,11 @@ def _apply_quality(session: Session, shift: models.Shift, event: EventIn) -> Non
 
 
 def apply_event(session: Session, event: EventIn) -> bool:
-    """Сохраняет событие. Возвращает True, если изменились данные для классификации остановок."""
+    """Сохраняет событие. Возвращает True, если изменились данные для классификации остановок.
+
+    False — либо событие не влияет на остановки (цикл, сводка ОТК), либо это повтор уже применённого
+    события: тогда данные смены не меняются и фоновая классификация не запускается.
+    """
     shift = get_shift(session, event.shift_id, event.machine_id)
     if event.type == "state":
         evidence_changed = _apply_state(session, shift, event)

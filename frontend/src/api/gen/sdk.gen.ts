@@ -25,6 +25,8 @@ export const getMachineAnalytics = <ThrowOnError extends boolean = false>(option
 
 /**
  * Принять событие от эмулятора / системы сбора данных
+ *
+ * Идемпотентно: повтор события с тем же record_id, состоянием и началом — 200 без изменений. Событие старше последней смены состояния — 409, некорректный payload — 422.
  */
 export const postEvent = <ThrowOnError extends boolean = false>(options: Options<PostEventData, ThrowOnError>): RequestResult<PostEventResponses, PostEventErrors, ThrowOnError> => (options.client ?? client).post<PostEventResponses, PostEventErrors, ThrowOnError>({
     url: '/api/events',

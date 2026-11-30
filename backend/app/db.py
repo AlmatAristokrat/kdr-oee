@@ -14,16 +14,26 @@ class Base(DeclarativeBase):
 
 
 def make_engine(url: str) -> Engine:
+    """Движок под конкретный URL. SQLite укреплён под параллельную запись (живой поток событий + импорт)."""
     is_sqlite = url.startswith("sqlite")
     engine = create_engine(
         url,
         connect_args={"check_same_thread": False} if is_sqlite else {},
+        pool_pre_ping=not is_sqlite,
     )
     if is_sqlite:
 
         @event.listens_for(engine, "connect")
-        def _enable_foreign_keys(dbapi_conn, _record) -> None:
-            dbapi_conn.execute("PRAGMA foreign_keys=ON")
+        def _sqlite_pragmas(dbapi_conn, _record) -> None:
+            """WAL — чтение не блокирует запись; busy_timeout — ждём блокировку вместо «database is locked»."""
+            cursor = dbapi_conn.cursor()
+            try:
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA busy_timeout=5000")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+            finally:
+                cursor.close()
 
     return engine
 

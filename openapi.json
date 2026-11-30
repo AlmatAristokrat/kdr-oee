@@ -1952,6 +1952,7 @@
     },
     "/api/events": {
       "post": {
+        "description": "Идемпотентно: повтор события с тем же record_id, состоянием и началом — 200 без изменений. Событие старше последней смены состояния — 409, некорректный payload — 422.",
         "operationId": "postEvent",
         "requestBody": {
           "content": {
@@ -1983,6 +1984,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

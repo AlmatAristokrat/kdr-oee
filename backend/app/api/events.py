@@ -40,8 +40,10 @@ def _apply(session: Session, event: EventIn) -> tuple[bool, LiveMetrics]:
     "/events",
     operation_id="postEvent",
     summary="Принять событие от эмулятора / системы сбора данных",
+    description="Идемпотентно: повтор события с тем же record_id, состоянием и началом — 200 без изменений. "
+    "Событие старше последней смены состояния — 409, некорректный payload — 422.",
     response_model=EventResponse,
-    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
 async def post_event(
     event: EventIn, background: BackgroundTasks, session: Session = Depends(get_session)
@@ -50,6 +52,8 @@ async def post_event(
         changed, live = await run_in_threadpool(_apply, session, event)
     if changed:
         background.add_task(_classify_in_background, event.machine_id, event.shift_id)
+    else:
+        log.debug("Событие %s/%s не изменило данные (повтор или не влияет на остановки)", event.shift_id, event.type)
     await manager.broadcast(
         event.shift_id,
         {

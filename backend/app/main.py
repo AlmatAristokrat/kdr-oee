@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app import __version__, models
 from app.api import analytics, events, health, imports, shifts, stops
@@ -92,6 +93,23 @@ async def _conflict(_request: Request, exc: ConflictError) -> JSONResponse:
 @app.exception_handler(EventError)
 async def _event_error(_request: Request, exc: EventError) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.exception_handler(IntegrityError)
+async def _integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
+    """Конкурентная запись того же объекта (например, два импорта одной смены)."""
+    log.warning("Нарушение целостности на %s: %s", request.url.path, exc)
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "Запись конфликтует с уже существующей в базе данных, обновите данные и повторите"},
+    )
+
+
+@app.exception_handler(OperationalError)
+async def _operational_error(request: Request, exc: OperationalError) -> JSONResponse:
+    """База занята или недоступна (SQLite: database is locked при живом потоке событий плюс импорт)."""
+    log.warning("База данных недоступна на %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=503, content={"detail": "База данных недоступна, повторите запрос"})
 
 
 @app.exception_handler(RequestValidationError)

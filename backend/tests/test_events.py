@@ -1,9 +1,26 @@
 """Живой режим: эмулятор воспроизводит S01, итог совпадает с исходными данными."""
 
+from pathlib import Path
+
+from app.db import engine, make_engine
 from app.emulator import build_events, prepare, run
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from tests.conftest import S01_DIR
+
+STATE_BASE = {"machine_id": "TPA-01", "shift_id": "S01"}
+
+
+def state_event(time: str, record_id: str, state: str) -> dict:
+    """Событие смены состояния в формате эмулятора."""
+    return {**STATE_BASE, "type": "state", "time": time, "payload": {"record_id": record_id, "state": state}}
+
+
+def timeline(client: TestClient) -> list[tuple[str, str, str | None]]:
+    """Интервалы состояний смены: (record_id, начало, конец)."""
+    rows = client.get("/api/shifts/S01/timeline").json()["intervals"]
+    return [(i["record_id"], i["start"], i["end"]) for i in rows]
 
 
 def test_emulator_replays_s01(client: TestClient) -> None:
@@ -96,7 +113,49 @@ def test_event_errors(client: TestClient) -> None:
             "payload": {"record_id": "D", "state": "STOP"},
         },
     )
-    assert back.status_code == 422
+    # Событие из прошлого — конфликт порядка, а не невалидный payload
+    assert back.status_code == 409
 
     with client.websocket_connect("/ws/shifts/S01") as ws:
         assert ws.receive_json()["type"] == "snapshot"
+
+
+def test_repeated_state_event_is_idempotent(client: TestClient) -> None:
+    """Повтор события (at-least-once от шлюза) — 200, без дубля интервала и без изменения живых показателей."""
+    prepare(client, S01_DIR)
+    assert client.post("/api/events", json=state_event("2026-11-01T08:00:00+05:00", "S01-R0", "RUN")).status_code == 200
+    stop = state_event("2026-11-01T09:40:00+05:00", "S01-D0", "STOP")
+    first_stop = client.post("/api/events", json=stop)
+    assert first_stop.status_code == 200
+    third = client.post("/api/events", json=state_event("2026-11-01T10:10:00+05:00", "S01-R1", "RUN"))
+    assert third.status_code == 200
+    before_timeline = timeline(client)
+    assert [r[0] for r in before_timeline] == ["S01-R0", "S01-D0", "S01-R1"]
+    with client.websocket_connect("/ws/shifts/S01") as ws:
+        before_live = ws.receive_json()["live"]
+
+    replay = client.post("/api/events", json=stop)  # шлюз повторил D0 после R1
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["live"] == first_stop.json()["live"]  # тот же ответ на тот же повтор
+    assert timeline(client) == before_timeline  # второго интервала D0 не появилось
+    with client.websocket_connect("/ws/shifts/S01") as ws:
+        assert ws.receive_json()["live"] == before_live  # changed=False — живые данные не сдвинулись
+
+
+def test_out_of_order_state_conflicts(client: TestClient) -> None:
+    """Новая запись старше открытого интервала — 409 с русским пояснением, данные не меняются."""
+    prepare(client, S01_DIR)
+    assert client.post("/api/events", json=state_event("2026-11-01T08:00:00+05:00", "S01-R0", "RUN")).status_code == 200
+    late = client.post("/api/events", json=state_event("2026-11-01T07:59:00+05:00", "S01-D9", "STOP"))
+    assert late.status_code == 409, late.text
+    assert "до последней смены состояния" in late.json()["detail"]
+    assert [r[0] for r in timeline(client)] == ["S01-R0"]
+
+
+def test_sqlite_pragmas_for_concurrent_writers(tmp_path: Path) -> None:
+    """SQLite в режиме WAL и с busy_timeout: живой поток событий не ловит database is locked."""
+    for target in (engine, make_engine(f"sqlite:///{tmp_path / 'wal.db'}")):
+        with target.connect() as conn:
+            assert conn.execute(text("PRAGMA journal_mode")).scalar() == "wal"
+            assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 5000
+            assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
