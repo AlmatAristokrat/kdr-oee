@@ -72,6 +72,12 @@ tasks:
     cmds:
       - '{{.PY}} -m pytest -m llm'
 
+  selfcheck:
+    desc: Сверить расчёт с контрольной сменой из кейса
+    dir: backend
+    cmds:
+      - '{{.PY}} -m app.cli.selfcheck'
+
   migrate:
     desc: Применить миграции схемы (Alembic)
     dir: backend
@@ -139,6 +145,7 @@ tasks:
     cmds:
       - task: lint
       - task: test
+      - task: selfcheck
       - task: gen-check
       - task: schema-check
       - task: build

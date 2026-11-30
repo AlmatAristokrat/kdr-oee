@@ -118,6 +118,12 @@ export const importFiles = (files: File[]) => {
 export const fetchStopCard = (recordId: string) =>
   unwrap(sdk.getStop({ path: { record_id: recordId } }))
 
+/** Прогон эмулятора на сервере: кнопка «Play» в шапке. */
+export const startSimulation = (shiftId: string, speed = 600) =>
+  unwrap(sdk.startSimulation({ query: { shift_id: shiftId, speed } }))
+
+export const fetchSimulationStatus = () => unwrap(sdk.getSimulationStatus())
+
 export const classifyStop = (recordId: string, force = true) =>
   unwrap(sdk.classifyStop({ path: { record_id: recordId }, query: { force } }))
 

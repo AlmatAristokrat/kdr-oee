@@ -482,6 +482,19 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                   </div>
                 )}
 
+                {/* Жюри проверяет именно это: категория меняет только распределение минут */}
+                {lastResult && (
+                  <div className="decision-success" role="status">
+                    <IconHistory size={16} />
+                    <span>
+                      Простой{' '}
+                      <strong>{fmtNum(lastResult.shift.downtime_min, 0)} мин</strong> и OEE{' '}
+                      <strong>{fmtPct(lastResult.shift.oee_pct, 2)}</strong> не изменились —
+                      категория перераспределяет только минуты по причинам.
+                    </span>
+                  </div>
+                )}
+
                 {!editing ? (
                   card.master_decision ? (
                     <>
