@@ -6,8 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "gen": "npm --prefix ../tools/codegen run gen",
+    "gen:check": "npm --prefix ../tools/codegen run gen && git diff --exit-code -- src/api/gen ../openapi.json"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",

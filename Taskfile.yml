@@ -32,7 +32,7 @@ tasks:
       - uv sync --frozen
       - npm --prefix frontend ci
       - npm --prefix tools/codegen ci --no-audit --no-fund
-      - echo "Готово. Дальше: task dev (или task demo)"
+      - 'echo "Готово. Дальше: task dev (или task demo)"'
 
   dev:
     desc: API с автоперезагрузкой + фронтенд
@@ -78,7 +78,7 @@ tasks:
       - '{{.PY}} -m ruff check backend'
       - '{{.PY}} -m ruff format --check backend'
       - npm --prefix frontend run lint
-      - npm --prefix frontend exec tsc -- -b
+      - npm --prefix frontend run typecheck
 
   typecheck:
     desc: mypy по бэкенду (пока не входит в check — аннотации доводим по волнам)
