@@ -106,7 +106,8 @@ uv sync                                          # при желании: python
 
 ```bash
 cp .env.example .env            # при необходимости вписать ключ LLM
-docker compose up --build
+podman compose up --build -d    # или docker compose — task выберет сам
+task docker-up                  # то же через Taskfile: docker compose или podman compose
 ```
 
 - фронтенд: <http://localhost:8080>, API и Swagger: <http://localhost:8000/docs>;
@@ -119,7 +120,15 @@ docker compose up --build
 - healthcheck контейнера — `GET /api/health` (200 всегда); для гейта деплоя и мониторинга есть
   `GET /api/live` (жив ли процесс) и `GET /api/ready` (200/503: БД и версия миграций);
 - логи — JSON, одна строка на запись, `X-Request-ID` в ответе и в каждой строке (`LOG_LEVEL`, `LOG_JSON`);
-- чистый стенд: `docker compose down -v && docker compose up --build`.
+- чистый стенд: `task docker-reset && task docker-up` (или `docker compose down -v`);
+- **Podman.** Работает без правок: `podman compose` подхватывается автоматически, образы в
+  compose и Dockerfile'ах полностью квалифицированы (`docker.io/library/…`, `ghcr.io/…`) —
+  без этого podman без `registries.conf` не резолвит короткие имена. Один нюанс: `podman compose up
+  --build` иногда не пересобирает образ, если тот уже есть, — тогда `podman compose build` и
+  `podman compose up -d`.
+- **Проверка на живом стенде** (что именно я прогнал): `/api/live` → 200, `/api/ready` → 200
+  с `migrations: 0001`; после `podman stop kdr-oee_postgres_1` — `ready` отдаёт **503**
+  (`db: OperationalError`), а `live` остаётся 200; после старта БД — снова 200.
 
 ## Загрузка данных
 

@@ -5,6 +5,15 @@ dotenv: ['.env']
 
 vars:
   PY: '{{.ROOT_DIR}}/.venv/bin/python'
+  # docker compose или podman compose — что действительно работоспособно в системе:
+  # одного наличия docker может быть мало (нет плагина compose или демон не запущен).
+  # Образы в compose полностью квалифицированы (docker.io/library/...), иначе podman без
+  # registries.conf не резолвит короткие имена.
+  COMPOSE:
+    sh: >-
+      if docker compose version >/dev/null 2>&1; then echo "docker compose";
+      elif podman compose version >/dev/null 2>&1; then echo "podman compose";
+      else echo "docker compose"; fi
   API_PORT: '{{.API_PORT | default "8000"}}'
   WEB_PORT: '{{.WEB_PORT | default "5173"}}'
   FRONTEND_PORT: '{{.FRONTEND_PORT | default "8080"}}'
@@ -155,22 +164,22 @@ tasks:
       - task: build
 
   docker-up:
-    desc: Поднять всё в docker (фронтенд :{{.FRONTEND_PORT}}, API :{{.BACKEND_PORT}})
+    desc: Поднять все в контейнерах (docker compose или podman compose)
     cmds:
-      - docker compose up --build -d
+      - '{{.COMPOSE}} up --build -d'
       - 'echo "Экран: http://localhost:{{.FRONTEND_PORT}}  API: http://localhost:{{.BACKEND_PORT}}/docs"'
 
   docker-down:
-    desc: Остановить docker-стенд
+    desc: Остановить контейнерный стенд
     cmds:
-      - docker compose down
+      - '{{.COMPOSE}} down'
 
   docker-reset:
-    desc: Снести стенд вместе с томом БД
+    desc: Снести стенд вместе с томом БД (чистый прогон с миграциями и автоимпортом)
     cmds:
-      - docker compose down -v
+      - '{{.COMPOSE}} down -v'
 
   docker-logs:
-    desc: Логи docker-стенда
+    desc: Логи контейнеров
     cmds:
-      - docker compose logs -f --tail=100
+      - '{{.COMPOSE}} logs -f --tail=100'
