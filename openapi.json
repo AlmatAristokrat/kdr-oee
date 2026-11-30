@@ -1,0 +1,2729 @@
+{
+  "components": {
+    "schemas": {
+      "AiResultOut": {
+        "properties": {
+          "category": {
+            "enum": [
+              "поломка",
+              "переналадка",
+              "ожидание сырья",
+              "иное"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "clarification_question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clarification Question"
+          },
+          "classified_at": {
+            "title": "Classified At",
+            "type": "string"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "needs_clarification": {
+            "title": "Needs Clarification",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "llm",
+              "embeddings",
+              "rules"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "confidence",
+          "explanation",
+          "evidence_ids",
+          "needs_clarification",
+          "clarification_question",
+          "source",
+          "model",
+          "classified_at"
+        ],
+        "title": "AiResultOut",
+        "type": "object"
+      },
+      "ClassificationStatsOut": {
+        "properties": {
+          "by_source": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Source",
+            "type": "object"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "integer"
+          },
+          "classified": {
+            "title": "Classified",
+            "type": "integer"
+          },
+          "stops_total": {
+            "title": "Stops Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stops_total",
+          "classified",
+          "cached",
+          "by_source"
+        ],
+        "title": "ClassificationStatsOut",
+        "type": "object"
+      },
+      "DecisionRequest": {
+        "properties": {
+          "author": {
+            "default": "мастер",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "поломка",
+              "переналадка",
+              "ожидание сырья",
+              "иное"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "required": [
+          "category"
+        ],
+        "title": "DecisionRequest",
+        "type": "object"
+      },
+      "DecisionResponse": {
+        "properties": {
+          "shift": {
+            "$ref": "#/components/schemas/ShiftReasons"
+          },
+          "stop": {
+            "$ref": "#/components/schemas/StopCard"
+          }
+        },
+        "required": [
+          "stop",
+          "shift"
+        ],
+        "title": "DecisionResponse",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errors"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "EventIn": {
+        "properties": {
+          "machine_id": {
+            "minLength": 1,
+            "title": "Machine Id",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "shift_id": {
+            "minLength": 1,
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "state",
+              "cycle",
+              "message",
+              "note",
+              "quality"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "machine_id",
+          "shift_id",
+          "time"
+        ],
+        "title": "EventIn",
+        "type": "object"
+      },
+      "EventResponse": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "live": {
+            "$ref": "#/components/schemas/LiveMetrics"
+          }
+        },
+        "required": [
+          "accepted",
+          "live"
+        ],
+        "title": "EventResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImportIssueOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "machine_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machine Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ImportIssueOut",
+        "type": "object"
+      },
+      "ImportResponse": {
+        "properties": {
+          "classification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClassificationStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TableStatsOut"
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "shifts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shifts",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ImportIssueOut"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "shifts",
+          "files",
+          "classification",
+          "warnings"
+        ],
+        "title": "ImportResponse",
+        "type": "object"
+      },
+      "InputValue": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "label"
+        ],
+        "title": "InputValue",
+        "type": "object"
+      },
+      "LiveMetrics": {
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "availability_so_far": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability So Far"
+          },
+          "current_record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Record Id"
+          },
+          "current_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current State"
+          },
+          "current_state_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current State Since"
+          },
+          "cycles_count": {
+            "title": "Cycles Count",
+            "type": "integer"
+          },
+          "downtime_min": {
+            "title": "Downtime Min",
+            "type": "number"
+          },
+          "machine_id": {
+            "title": "Machine Id",
+            "type": "string"
+          },
+          "no_signal_min": {
+            "title": "No Signal Min",
+            "type": "number"
+          },
+          "produced": {
+            "title": "Produced",
+            "type": "integer"
+          },
+          "run_min": {
+            "title": "Run Min",
+            "type": "number"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "stops_count": {
+            "title": "Stops Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "machine_id",
+          "shift_id",
+          "as_of",
+          "current_state",
+          "current_record_id",
+          "current_state_since",
+          "produced",
+          "cycles_count",
+          "downtime_min",
+          "run_min",
+          "no_signal_min",
+          "stops_count",
+          "availability_so_far"
+        ],
+        "title": "LiveMetrics",
+        "type": "object"
+      },
+      "MachineAnalytics": {
+        "properties": {
+          "avg_availability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Availability"
+          },
+          "avg_oee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Oee"
+          },
+          "avg_oee_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Oee Pct"
+          },
+          "avg_performance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Performance"
+          },
+          "avg_quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Quality"
+          },
+          "incomplete_shifts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Incomplete Shifts",
+            "type": "array"
+          },
+          "machine_id": {
+            "title": "Machine Id",
+            "type": "string"
+          },
+          "minutes_by_reason": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Minutes By Reason",
+            "type": "object"
+          },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products",
+            "type": "array"
+          },
+          "shifts": {
+            "items": {
+              "$ref": "#/components/schemas/MachineShiftItem"
+            },
+            "title": "Shifts",
+            "type": "array"
+          },
+          "shifts_count": {
+            "title": "Shifts Count",
+            "type": "integer"
+          },
+          "total_downtime_min": {
+            "title": "Total Downtime Min",
+            "type": "number"
+          },
+          "total_good": {
+            "title": "Total Good",
+            "type": "integer"
+          },
+          "total_shortfall": {
+            "title": "Total Shortfall",
+            "type": "integer"
+          },
+          "total_target_good": {
+            "title": "Total Target Good",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "machine_id",
+          "products",
+          "shifts_count",
+          "avg_oee",
+          "avg_availability",
+          "avg_performance",
+          "avg_quality",
+          "avg_oee_pct",
+          "total_target_good",
+          "total_good",
+          "total_shortfall",
+          "total_downtime_min",
+          "minutes_by_reason",
+          "incomplete_shifts",
+          "shifts"
+        ],
+        "title": "MachineAnalytics",
+        "type": "object"
+      },
+      "MachineShiftItem": {
+        "properties": {
+          "availability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability"
+          },
+          "coverage_pct": {
+            "title": "Coverage Pct",
+            "type": "number"
+          },
+          "data_complete": {
+            "title": "Data Complete",
+            "type": "boolean"
+          },
+          "downtime_min": {
+            "title": "Downtime Min",
+            "type": "number"
+          },
+          "good": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good"
+          },
+          "oee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oee"
+          },
+          "oee_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oee Pct"
+          },
+          "performance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performance"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "shortfall": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "target_good": {
+            "title": "Target Good",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shift_id",
+          "product",
+          "start",
+          "oee",
+          "availability",
+          "performance",
+          "quality",
+          "oee_pct",
+          "good",
+          "target_good",
+          "shortfall",
+          "downtime_min",
+          "data_complete",
+          "coverage_pct"
+        ],
+        "title": "MachineShiftItem",
+        "type": "object"
+      },
+      "MasterDecisionOut": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "поломка",
+              "переналадка",
+              "ожидание сырья",
+              "иное"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "comment",
+          "author",
+          "decided_at"
+        ],
+        "title": "MasterDecisionOut",
+        "type": "object"
+      },
+      "MatchedNoteOut": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "overlap_min": {
+            "title": "Overlap Min",
+            "type": "number"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "start",
+          "end",
+          "text",
+          "overlap_min"
+        ],
+        "title": "MatchedNoteOut",
+        "type": "object"
+      },
+      "MessageOut": {
+        "properties": {
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "time",
+          "text"
+        ],
+        "title": "MessageOut",
+        "type": "object"
+      },
+      "NoteOut": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "start",
+          "end",
+          "text"
+        ],
+        "title": "NoteOut",
+        "type": "object"
+      },
+      "ResetResponse": {
+        "properties": {
+          "deleted": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Deleted",
+            "type": "object"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shift_id",
+          "deleted"
+        ],
+        "title": "ResetResponse",
+        "type": "object"
+      },
+      "ShiftListItem": {
+        "properties": {
+          "coverage_pct": {
+            "title": "Coverage Pct",
+            "type": "number"
+          },
+          "data_complete": {
+            "title": "Data Complete",
+            "type": "boolean"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "machine_id": {
+            "title": "Machine Id",
+            "type": "string"
+          },
+          "oee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oee"
+          },
+          "oee_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oee Pct"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine_id",
+          "shift_id",
+          "product",
+          "start",
+          "end",
+          "oee",
+          "oee_pct",
+          "data_complete",
+          "coverage_pct"
+        ],
+        "title": "ShiftListItem",
+        "type": "object"
+      },
+      "ShiftReasons": {
+        "properties": {
+          "downtime_min": {
+            "title": "Downtime Min",
+            "type": "number"
+          },
+          "minutes_by_reason": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Minutes By Reason",
+            "type": "object"
+          },
+          "oee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oee"
+          },
+          "oee_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oee Pct"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "unclassified_min": {
+            "title": "Unclassified Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "shift_id",
+          "downtime_min",
+          "oee",
+          "oee_pct",
+          "minutes_by_reason",
+          "unclassified_min"
+        ],
+        "title": "ShiftReasons",
+        "type": "object"
+      },
+      "ShiftSummary": {
+        "properties": {
+          "availability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability"
+          },
+          "availability_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Pct"
+          },
+          "break_min": {
+            "title": "Break Min",
+            "type": "number"
+          },
+          "calculation": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Calculation",
+            "type": "array"
+          },
+          "coverage_pct": {
+            "title": "Coverage Pct",
+            "type": "number"
+          },
+          "cycles_match_quality": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycles Match Quality"
+          },
+          "cycles_produced": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycles Produced"
+          },
+          "data_complete": {
+            "title": "Data Complete",
+            "type": "boolean"
+          },
+          "downtime_min": {
+            "title": "Downtime Min",
+            "type": "number"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "good": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InputValue"
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "machine_id": {
+            "title": "Machine Id",
+            "type": "string"
+          },
+          "minutes_by_reason": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Minutes By Reason",
+            "type": "object"
+          },
+          "no_signal_min": {
+            "title": "No Signal Min",
+            "type": "number"
+          },
+          "observed_planned_min": {
+            "title": "Observed Planned Min",
+            "type": "number"
+          },
+          "oee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oee"
+          },
+          "oee_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oee Pct"
+          },
+          "performance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performance"
+          },
+          "performance_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performance Pct"
+          },
+          "planned_min": {
+            "title": "Planned Min",
+            "type": "number"
+          },
+          "produced": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Produced"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "quality_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Pct"
+          },
+          "quality_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Scope"
+          },
+          "rejected": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected"
+          },
+          "run_min": {
+            "title": "Run Min",
+            "type": "number"
+          },
+          "shift_duration_min": {
+            "title": "Shift Duration Min",
+            "type": "number"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "shortfall": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "stops_count": {
+            "title": "Stops Count",
+            "type": "integer"
+          },
+          "target_good": {
+            "title": "Target Good",
+            "type": "integer"
+          },
+          "theoretical_max": {
+            "title": "Theoretical Max",
+            "type": "number"
+          },
+          "unclassified_min": {
+            "title": "Unclassified Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "machine_id",
+          "shift_id",
+          "product",
+          "start",
+          "end",
+          "target_good",
+          "good",
+          "produced",
+          "rejected",
+          "shortfall",
+          "theoretical_max",
+          "quality_scope",
+          "shift_duration_min",
+          "break_min",
+          "planned_min",
+          "observed_planned_min",
+          "downtime_min",
+          "run_min",
+          "availability",
+          "performance",
+          "quality",
+          "oee",
+          "availability_pct",
+          "performance_pct",
+          "quality_pct",
+          "oee_pct",
+          "stops_count",
+          "minutes_by_reason",
+          "unclassified_min",
+          "coverage_pct",
+          "no_signal_min",
+          "data_complete",
+          "cycles_produced",
+          "cycles_match_quality",
+          "inputs",
+          "calculation"
+        ],
+        "title": "ShiftSummary",
+        "type": "object"
+      },
+      "SlowCycleItem": {
+        "properties": {
+          "cycle_no": {
+            "title": "Cycle No",
+            "type": "integer"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "excess_s": {
+            "title": "Excess S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cycle_no",
+          "end",
+          "duration_s",
+          "excess_s"
+        ],
+        "title": "SlowCycleItem",
+        "type": "object"
+      },
+      "SlowCyclesResponse": {
+        "properties": {
+          "cycles_total": {
+            "title": "Cycles Total",
+            "type": "integer"
+          },
+          "ideal_cycle_s": {
+            "title": "Ideal Cycle S",
+            "type": "number"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SlowCycleItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "lost_pieces_equiv": {
+            "title": "Lost Pieces Equiv",
+            "type": "number"
+          },
+          "lost_seconds": {
+            "title": "Lost Seconds",
+            "type": "number"
+          },
+          "performance_loss_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performance Loss S"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/SlowPeriod"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "ratio": {
+            "title": "Ratio",
+            "type": "number"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "slow_cycles_count": {
+            "title": "Slow Cycles Count",
+            "type": "integer"
+          },
+          "threshold_s": {
+            "title": "Threshold S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "shift_id",
+          "ideal_cycle_s",
+          "ratio",
+          "threshold_s",
+          "cycles_total",
+          "slow_cycles_count",
+          "lost_seconds",
+          "lost_pieces_equiv",
+          "performance_loss_s",
+          "periods",
+          "items"
+        ],
+        "title": "SlowCyclesResponse",
+        "type": "object"
+      },
+      "SlowPeriod": {
+        "properties": {
+          "avg_duration_s": {
+            "title": "Avg Duration S",
+            "type": "number"
+          },
+          "cycles": {
+            "title": "Cycles",
+            "type": "integer"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "from_cycle": {
+            "title": "From Cycle",
+            "type": "integer"
+          },
+          "lost_s": {
+            "title": "Lost S",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "to_cycle": {
+            "title": "To Cycle",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_cycle",
+          "to_cycle",
+          "start",
+          "end",
+          "cycles",
+          "avg_duration_s",
+          "lost_s"
+        ],
+        "title": "SlowPeriod",
+        "type": "object"
+      },
+      "StopCard": {
+        "properties": {
+          "ai": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "decision_history": {
+            "items": {
+              "$ref": "#/components/schemas/MasterDecisionOut"
+            },
+            "title": "Decision History",
+            "type": "array"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "number"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "extra_messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageOut"
+            },
+            "title": "Extra Messages",
+            "type": "array"
+          },
+          "final_category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "поломка",
+                  "переналадка",
+                  "ожидание сырья",
+                  "иное"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Category"
+          },
+          "machine_id": {
+            "title": "Machine Id",
+            "type": "string"
+          },
+          "machine_message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "master_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MasterDecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "master_note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchedNoteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "machine_id",
+          "shift_id",
+          "start",
+          "end",
+          "duration_s",
+          "duration_min",
+          "machine_message",
+          "extra_messages",
+          "master_note",
+          "ai",
+          "master_decision",
+          "decision_history",
+          "final_category"
+        ],
+        "title": "StopCard",
+        "type": "object"
+      },
+      "StopListItem": {
+        "properties": {
+          "ai_category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "поломка",
+                  "переналадка",
+                  "ожидание сырья",
+                  "иное"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Category"
+          },
+          "decided_by_master": {
+            "title": "Decided By Master",
+            "type": "boolean"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "number"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "final_category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "поломка",
+                  "переналадка",
+                  "ожидание сырья",
+                  "иное"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Category"
+          },
+          "needs_clarification": {
+            "title": "Needs Clarification",
+            "type": "boolean"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "start",
+          "end",
+          "duration_min",
+          "ai_category",
+          "final_category",
+          "decided_by_master",
+          "needs_clarification"
+        ],
+        "title": "StopListItem",
+        "type": "object"
+      },
+      "TableStatsOut": {
+        "properties": {
+          "inserted": {
+            "title": "Inserted",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows",
+          "inserted",
+          "updated"
+        ],
+        "title": "TableStatsOut",
+        "type": "object"
+      },
+      "Timeline": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "intervals": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineInterval"
+            },
+            "title": "Intervals",
+            "type": "array"
+          },
+          "machine_id": {
+            "title": "Machine Id",
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageOut"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/NoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "shift_id": {
+            "title": "Shift Id",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine_id",
+          "shift_id",
+          "start",
+          "end",
+          "intervals",
+          "messages",
+          "notes"
+        ],
+        "title": "Timeline",
+        "type": "object"
+      },
+      "TimelineInterval": {
+        "properties": {
+          "duration_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "state",
+          "start",
+          "end",
+          "duration_min"
+        ],
+        "title": "TimelineInterval",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Почему станок не выполнил план: OEE термопластавтоматов и разбор остановок с помощью ИИ.",
+    "title": "OEE ТПА — анализ смены",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/analytics/machines": {
+      "get": {
+        "operationId": "getMachineAnalytics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MachineAnalytics"
+                  },
+                  "title": "Response Getmachineanalytics",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Сравнение OEE по станкам и сменам",
+        "tags": [
+          "аналитика"
+        ]
+      }
+    },
+    "/api/events": {
+      "post": {
+        "operationId": "postEvent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Принять событие от эмулятора / системы сбора данных",
+        "tags": [
+          "живой режим"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Gethealth",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Проверка работоспособности",
+        "tags": [
+          "служебное"
+        ]
+      }
+    },
+    "/api/import": {
+      "post": {
+        "description": "Идемпотентно: повторная загрузка обновляет записи по ключам и не создаёт дублей. Атомарно: при ошибке валидации ничего не записывается.",
+        "operationId": "importData",
+        "parameters": [
+          {
+            "description": "Сразу классифицировать остановки загруженных смен",
+            "in": "query",
+            "name": "classify",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Сразу классифицировать остановки загруженных смен",
+              "title": "Classify",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "path": {
+                    "description": "Каталог с CSV относительно корня проекта, внутри DATA_DIR",
+                    "examples": [
+                      "data/basic/S01"
+                    ],
+                    "title": "Path",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "title": "ImportPathRequest",
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "files": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "files"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Загрузить набор CSV",
+        "tags": [
+          "импорт"
+        ]
+      }
+    },
+    "/api/shifts": {
+      "get": {
+        "operationId": "listShifts",
+        "parameters": [
+          {
+            "description": "Фильтр по станку",
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Фильтр по станку",
+              "title": "Machine Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShiftListItem"
+                  },
+                  "title": "Response Listshifts",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Список смен",
+        "tags": [
+          "смены"
+        ]
+      }
+    },
+    "/api/shifts/{shift_id}/reset": {
+      "post": {
+        "description": "Удаляет states, cycles, messages, notes, quality, классификации и решения мастера. Сменное задание и перерывы остаются.",
+        "operationId": "resetShift",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Machine Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Очистить факты смены (перед прогоном эмулятора)",
+        "tags": [
+          "живой режим"
+        ]
+      }
+    },
+    "/api/shifts/{shift_id}/slow-cycles": {
+      "get": {
+        "description": "Циклы длиннее ideal_cycle_s × ratio. Потерянное время пересчитано в изделия: столько можно было бы сделать за это время при идеальном цикле.",
+        "operationId": "getSlowCycles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Порог; по умолчанию SLOW_CYCLE_RATIO из .env",
+            "in": "query",
+            "name": "ratio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 1,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Порог; по умолчанию SLOW_CYCLE_RATIO из .env",
+              "title": "Ratio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Machine Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlowCyclesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Замедленные циклы смены",
+        "tags": [
+          "аналитика"
+        ]
+      }
+    },
+    "/api/shifts/{shift_id}/stops": {
+      "get": {
+        "operationId": "listShiftStops",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Нужен, только если shift_id есть у нескольких станков",
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Нужен, только если shift_id есть у нескольких станков",
+              "title": "Machine Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StopListItem"
+                  },
+                  "title": "Response Listshiftstops",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Журнал остановок смены",
+        "tags": [
+          "смены"
+        ]
+      }
+    },
+    "/api/shifts/{shift_id}/summary": {
+      "get": {
+        "operationId": "getShiftSummary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Нужен, только если shift_id есть у нескольких станков",
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Нужен, только если shift_id есть у нескольких станков",
+              "title": "Machine Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Экран смены: план/факт, OEE, причины простоев",
+        "tags": [
+          "смены"
+        ]
+      }
+    },
+    "/api/shifts/{shift_id}/timeline": {
+      "get": {
+        "operationId": "getShiftTimeline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Нужен, только если shift_id есть у нескольких станков",
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Нужен, только если shift_id есть у нескольких станков",
+              "title": "Machine Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Интервалы состояний для таймлайна",
+        "tags": [
+          "смены"
+        ]
+      }
+    },
+    "/api/stops/{record_id}": {
+      "get": {
+        "operationId": "getStop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Карточка остановки",
+        "tags": [
+          "остановки"
+        ]
+      }
+    },
+    "/api/stops/{record_id}/classify": {
+      "post": {
+        "description": "Без force возвращает кеш, если он актуален. С force=true всегда вызывает модель заново.",
+        "operationId": "classifyStop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Вызвать модель заново, даже если результат уже есть",
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Вызвать модель заново, даже если результат уже есть",
+              "title": "Force",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Классифицировать / переклассифицировать остановку",
+        "tags": [
+          "остановки"
+        ]
+      }
+    },
+    "/api/stops/{record_id}/decision": {
+      "post": {
+        "description": "Сохраняет новое решение (история не перезаписывается) и возвращает пересчитанные минуты по причинам. Простой и OEE от категории не зависят.",
+        "operationId": "decideStop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Решение мастера по категории",
+        "tags": [
+          "остановки"
+        ]
+      }
+    }
+  }
+}

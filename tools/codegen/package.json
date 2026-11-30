@@ -1,0 +1,13 @@
+{
+  "name": "kdr-oee-codegen",
+  "private": true,
+  "type": "module",
+  "description": "Генерация клиента из OpenAPI. Отдельный пакет, потому что инструменты кодогенерации ещё требуют peer typescript@5, а приложение собрано на typescript@7.",
+  "scripts": {
+    "gen": "openapi-ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "^0.99.0",
+    "typescript": "~5.9.0"
+  }
+}
