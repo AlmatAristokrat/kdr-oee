@@ -98,7 +98,7 @@ def main() -> int:
     return 0
 
 
-def _stops(session, shift_id: str) -> list[dict]:  # noqa: ANN001
+def _stops(session, shift_id: str) -> list[dict]:
     """Остановки смены с длительностью по границам STOP — без HTTP-слоя."""
     from app.oee import span_seconds
     from app.queries import load_states, to_spans
