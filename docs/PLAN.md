@@ -86,7 +86,19 @@ Go-специфичные части заменены на конвенции Fa
 **Готово, когда:** ни один срез не импортирует `queries.py` другого среза; `app/core` не импортирует `modules`;
 `task test` зелёный; поведение демо идентично (диффом ответов API до/после).
 
-### Волна 3. Шина событий RabbitMQ (~5 ч, правки в новых файлах)
+### Волна 3. Инфраструктура: PostgreSQL и RabbitMQ (~7 ч, новые файлы и compose)
+
+Две вещи меняют compose один раз, поэтому делаются вместе.
+
+**PostgreSQL.** SQLite остаётся для `task dev`, тестов и ноутбука жюри (нулевые зависимости),
+но `docker compose up` — это уже PostgreSQL: `postgres:17-alpine` + `pg_isready` healthcheck +
+`depends_on: service_healthy` + том `oee-pg`. Миграции — Alembic baseline
+(`backend/migrations/`, `python -m app.cli.migrate`); `create_all` остаётся только в тестах.
+В CI — матрица: прогон тестов на SQLite и на PostgreSQL (`services: postgres`).
+Драйвер: `psycopg[binary]` в зависимостях. ADR 0001 дополняется цифрами: ~720 циклов на смену
+на станок, 10 станков × 3 смены ≈ 21 тыс. строк в сутки, один писатель SQLite — потолок.
+
+**RabbitMQ.**
 
 ```
 эмулятор/шлюз → exchange oee.events (topic, durable)
@@ -98,27 +110,53 @@ Go-специфичные части заменены на конвенции Fa
 1. `app/core/bus.py`: `Publisher`/`Consumer` протоколы, `NullBus` (in-process), `RabbitBus` (aio-pika).
 2. `app/worker.py` — консьюмер с дедупликацией и DLQ; `app/api` — только публикует.
 3. `POST /api/simulate` — запуск эмулятора из UI (кнопка «Play»), без терминала на защите.
-4. `docker-compose.yml`: сервис `rabbitmq:3-management` + healthcheck; `EVENT_BUS=none|rabbitmq`.
+4. `docker-compose.yml`: `rabbitmq:3-management` + healthcheck; `EVENT_BUS=none|rabbitmq`.
 5. Метрика «событий в секунду» в `/ready` для наглядности на демо.
 
-**Готово, когда:** `EVENT_BUS=rabbitmq docker compose up` → эмулятор наполняет БД через брокер,
-два воркера uvicorn получают события (WS-fanout работает), брокер падает → `NullBus` держит демо.
+**Готово, когда:** `docker compose up` поднимает PG + RabbitMQ, миграции применяются на старте,
+тесты зелёные в обоих режимах БД, эмулятор наполняет БД через брокер, два воркера uvicorn
+получают события (WS-fanout), брокер падает → `NullBus` держит демо.
 
 ### Волна 4. Готовность к пилоту (~5 ч)
 
-1. Alembic baseline в `backend/migrations/` + `python -m app.cli.migrate`; `create_all` остаётся только в тестах.
-2. `/live` (всегда 200) и `/ready` (503 при недоступной БД) — сейчас health отдаёт 200 со сломанной БД.
-3. JSON-логи + `request-id` + счётчики падений ИИ; `LOG_LEVEL` из env.
-4. `X-API-Key` на write-эндпоинты, `author` из ключа, лимиты размера загрузки и числа строк.
-5. Docker: non-root, `HEALTHCHECK`, `.dockerignore`, пиннинг версий; `deploy/docker-compose.prod.yml`.
-6. README-раздел «перенос журналов заказчика»: таблица соответствия колонок, `dry-run` импорта, backup.
+1. `/live` (всегда 200) и `/ready` (503 при недоступной БД) — сейчас health отдаёт 200 со сломанной БД.
+2. JSON-логи + `request-id` + счётчики падений ИИ; `LOG_LEVEL` из env.
+3. `X-API-Key` на write-эндпоинты, `author` из ключа, лимиты размера загрузки и числа строк.
+4. Docker: non-root, `HEALTHCHECK`, `.dockerignore`, пиннинг версий; `deploy/docker-compose.prod.yml`.
+5. README-раздел «перенос журналов заказчика»: таблица соответствия колонок, `dry-run` импорта,
+   backup/restore PostgreSQL (`pg_dump`), кто и как вносит новые данные.
+6. `import-linter`: публичная поверхность `modules/<домен>/__init__.py` (`__all__`) + контракты
+   `independence` и `layers` в CI — границы модулей проверяются, а не только описаны.
 
-### Волна 5. Фронтенд (~4 ч, 2 потока)
+### Волна 5. Фронтенд (~6 ч, 2 потока)
 
-Поток A (`StopDrawer.tsx`, `useShiftFeed.ts`): блок «OEE не изменился: 76,00 % · простой 50 мин»
-в карточке решения; блокировка закрытия диалога импорта при `busy`; пресеты данных (убрать битый `data/advanced`).
-Поток B (`styles.css`, `Timeline.tsx`, `TopBar.tsx`): легенда таймлайна, тип ≥12 px, контраст `--muted-2`,
-`:focus-visible` у `select`, подпись «Крупнейшая остановка», маркер неполной смены в списке смен.
+**Структура** (зеркалит вертикальные срезы бэкенда — один способ думать в обеих половинах):
+
+```
+frontend/src/
+  app/            App.tsx, main.tsx, ErrorBoundary
+  features/shift/   ShiftScreen, components/{KpiStrip,OeePanel,StopsPanel,Timeline,StopDrawer},
+                    hooks/useShiftFeed.ts, api.ts (обёртки над сгенерированным SDK)
+  features/import/  ImportDialog.tsx
+  components/ui/    icons, кнопки, бейджи — только бездоменные примитивы
+  lib/              format.ts, categories.ts (чистые функции)
+  api/gen/          сгенерировано hey-api — руками не правится
+  styles/           styles.css → tokens.css + компонентные файлы
+```
+
+Внедряем из boilerplate-практик: co-location по фиче, алиас `@/` (в `tsconfig` + `vite`),
+`lib/` для чистых функций, `ErrorBoundary` (сейчас при дрейфе контракта — белый экран),
+Vitest + Testing Library на два smoke-теста (экран смены и карточка решения).
+
+Осознанно **не берём**: TanStack Router (один экран), Zustand и TanStack Query (состояние живёт
+в `useShiftFeed`, поток идёт по WebSocket — кеш Query будет с ним спорить), ky (HTTP-слой —
+сгенерированный клиент), Shadcn/Tailwind (переписывать 3 тыс. строк HUD-CSS перед защитой —
+риск, не рефакторинг), Storybook/MSW/i18n (нет второй локали, мок-бэкенда не нужно).
+
+**Поток A** (`StopDrawer.tsx`, `useShiftFeed.ts`): блок «OEE не изменился: 76,00 % · простой 50 мин»
+в карточке решения.
+**Поток B** (`styles.css`, `Timeline.tsx`, `TopBar.tsx`): легенда таймлайна, тип ≥12 px, контраст
+`--muted-2`, `:focus-visible` у `select`, подпись «Крупнейшая остановка», маркер неполной смены.
 
 Опционально: PWA + offline-очередь решений мастера (`IndexedDB` → повтор при реконнекте).
 

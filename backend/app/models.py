@@ -198,7 +198,7 @@ class Cycle(Base):
 
 
 class StopClassification(Base):
-    """Результат ИИ по остановке. Append-only: актуальный — тот, чей input_hash совпадает с текущими входными данными."""
+    """Результат ИИ по остановке. Append-only: актуальный — тот, чей input_hash совпадает с входными."""
 
     __tablename__ = "stop_classifications"
 
