@@ -1,0 +1,66 @@
+[project]
+name = "kdr-oee"
+version = "0.1.0"
+description = "OEE термопластавтоматов: расчёт смены и причины остановок с помощью ИИ"
+readme = "README.md"
+requires-python = ">=3.11"
+
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "sqlalchemy>=2.0.30",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "python-dotenv>=1.0",
+    "tzdata>=2024.1",
+    "anthropic>=0.40",
+    "openai>=1.40",
+    "httpx>=0.27",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+]
+
+[tool.uv]
+package = false
+
+# --- pytest ---------------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+pythonpath = ["backend"]
+addopts = "-q --strict-markers"
+markers = [
+    "llm: обращается к внешней модели (по умолчанию пропускается без ключа)",
+]
+
+# --- ruff -----------------------------------------------------------------------------------
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["frontend", "tools", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # кириллица в строках — норма для проекта
+    "B008",  # Depends(...)/Query(...) в аргументах — документированный стиль FastAPI
+]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/tests/**" = ["E501", "RUF012"]  # фейки моделей в тестах: атрибуты-списки
+
+# --- mypy -----------------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "backend"
+packages = ["app"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = false
+check_untyped_defs = true

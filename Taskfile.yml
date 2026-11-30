@@ -1,0 +1,137 @@
+version: '3'
+
+# Единственный вход в проект. Всё, что делает CI и защита на сцене, — это задачи ниже.
+dotenv: ['.env']
+
+vars:
+  PY: '{{.ROOT_DIR}}/.venv/bin/python'
+  API_PORT: '{{.API_PORT | default "8000"}}'
+  WEB_PORT: '{{.WEB_PORT | default "5173"}}'
+  FRONTEND_PORT: '{{.FRONTEND_PORT | default "8080"}}'
+  BACKEND_PORT: '{{.BACKEND_PORT | default "8000"}}'
+
+tasks:
+  default:
+    desc: Список задач
+    silent: true
+    cmds:
+      - task --list
+
+  doctor:
+    desc: Проверить, что окружение готово (python, uv, node, npm)
+    cmds:
+      - '{{.PY}} --version'
+      - uv --version
+      - node --version
+      - npm --version
+
+  setup:
+    desc: Поставить зависимости и создать .env
+    cmds:
+      - '[ -f .env ] || cp .env.example .env'
+      - uv sync --frozen
+      - npm --prefix frontend ci
+      - npm --prefix tools/codegen ci --no-audit --no-fund
+      - echo "Готово. Дальше: task dev (или task demo)"
+
+  dev:
+    desc: API с автоперезагрузкой + фронтенд
+    deps: [api, web]
+
+  api:
+    desc: Бэкенд на :{{.API_PORT}} (Swagger — /docs)
+    dir: backend
+    cmds:
+      - '{{.PY}} -m uvicorn app.main:app --reload --host 0.0.0.0 --port {{.API_PORT}}'
+
+  web:
+    desc: Фронтенд на :{{.WEB_PORT}}
+    cmds:
+      - npm --prefix frontend run dev -- --port {{.WEB_PORT}}
+
+  seed:
+    desc: Загрузить эталонную смену S01 (data/seed/S01)
+    dir: backend
+    cmds:
+      - '{{.PY}} -m app.importer data/seed/S01'
+
+  demo:
+    desc: Демо с чистого листа — S01 на экране, OEE 76,00 %
+    deps: [api, web]
+    cmds:
+      - sleep 3
+      - 'echo "Открыть: http://localhost:{{.WEB_PORT}}  (API: http://localhost:{{.API_PORT}}/docs)"'
+
+  test:
+    desc: Тесты бэкенда (без сети и ключей)
+    cmds:
+      - '{{.PY}} -m pytest'
+
+  test-llm:
+    desc: Тесты с живым вызовом модели (нужен ключ в .env)
+    cmds:
+      - '{{.PY}} -m pytest -m llm'
+
+  lint:
+    desc: ruff + oxlint + tsc
+    cmds:
+      - '{{.PY}} -m ruff check backend'
+      - '{{.PY}} -m ruff format --check backend'
+      - npm --prefix frontend run lint
+      - npm --prefix frontend exec tsc -- -b
+
+  typecheck:
+    desc: mypy по бэкенду (пока не входит в check — аннотации доводим по волнам)
+    cmds:
+      - '{{.PY}} -m mypy'
+
+  fmt:
+    desc: Отформатировать бэкенд
+    cmds:
+      - '{{.PY}} -m ruff format backend'
+      - '{{.PY}} -m ruff check --fix backend'
+  gen:
+    desc: Обновить openapi.json и клиент фронтенда
+    cmds:
+      - 'cd backend && {{.PY}} -m app.cli.openapi'
+      - npm --prefix tools/codegen run gen
+
+  gen-check:
+    desc: Проверить, что схема и сгенерированный клиент не устарели
+    cmds:
+      - task: gen
+      - git diff --exit-code -- openapi.json frontend/src/api/gen
+
+  build:
+    desc: Собрать фронтенд
+    cmds:
+      - npm --prefix frontend run build
+
+  check:
+    desc: Приёмка волны — тесты, линтеры, генерация, сборка
+    cmds:
+      - task: lint
+      - task: test
+      - task: gen-check
+      - task: build
+
+  docker-up:
+    desc: Поднять всё в docker (фронтенд :{{.FRONTEND_PORT}}, API :{{.BACKEND_PORT}})
+    cmds:
+      - docker compose up --build -d
+      - 'echo "Экран: http://localhost:{{.FRONTEND_PORT}}  API: http://localhost:{{.BACKEND_PORT}}/docs"'
+
+  docker-down:
+    desc: Остановить docker-стенд
+    cmds:
+      - docker compose down
+
+  docker-reset:
+    desc: Снести стенд вместе с томом БД
+    cmds:
+      - docker compose down -v
+
+  docker-logs:
+    desc: Логи docker-стенда
+    cmds:
+      - docker compose logs -f --tail=100

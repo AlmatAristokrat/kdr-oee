@@ -22,6 +22,9 @@ venv/
 data/*
 !data/README.md
 !data/.gitkeep
+# Эталонный набор S01 для демо трекается: чистый клон сразу показывает 76 %
+!data/seed/
+!data/seed/**
 
 # IDE / ОС
 .idea/

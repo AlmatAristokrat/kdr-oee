@@ -45,15 +45,18 @@ class Settings(BaseSettings):
 
     slow_cycle_ratio: float = 1.2
 
-    auto_import_on_start: bool = False
-    auto_import_path: str = "data/basic/S01"
+    # Демо из коробки: если БД пустая, при старте грузится эталонная смена S01
+    # (data/seed/S01 трекается в git) — чистый клон сразу показывает OEE 76 %.
+    # Для пилота на реальных данных выключить: AUTO_IMPORT_ON_START=false.
+    auto_import_on_start: bool = True
+    auto_import_path: str = "data/seed/S01"
 
     @property
     def resolved_database_url(self) -> str:
         """sqlite:///./x.db -> абсолютный путь от корня проекта; остальные URL без изменений."""
         prefix = "sqlite:///"
         if self.database_url.startswith(prefix):
-            raw = self.database_url[len(prefix):]
+            raw = self.database_url[len(prefix) :]
             if raw and raw != ":memory:" and not raw.startswith("/"):
                 return prefix + str(resolve_project_path(raw))
         return self.database_url
