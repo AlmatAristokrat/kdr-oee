@@ -40,6 +40,20 @@ jobs:
       # Тесты, линтеры, проверка актуальности OpenAPI-клиента, схема и сборка фронтенда.
       - run: task check
 
+  # Образы собираются, но не запускаются: локального docker-демона нет, а именно этот путь
+  # жюри и площадка запускают первой командой. Здесь ловятся ошибки Dockerfile и compose.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - name: Проверить compose
+        run: docker compose config --quiet
+      - name: Собрать бэкенд
+        run: docker build -f backend/Dockerfile -t kdr-oee-backend:ci .
+      - name: Собрать фронтенд
+        run: docker build -f frontend/Dockerfile -t kdr-oee-frontend:ci ./frontend
+
   # Второй режим СУБД: те же тесты на настоящем PostgreSQL (docs/adr/0001).
   # Локально проверить нельзя — нет сервера, поэтому CI здесь единственный источник правды.
   test-postgres:

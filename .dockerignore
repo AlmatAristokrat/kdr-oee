@@ -1,0 +1,32 @@
+# Контекст сборки бэкенда — корень репозитория, поэтому отсекаем всё лишнее:
+# без этого в образ попадают .venv, node_modules и локальная БД.
+
+.git
+.github
+.venv
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+**/__pycache__
+**/*.py[cod]
+
+frontend/node_modules
+tools/codegen/node_modules
+
+oee.db
+oee.db-wal
+oee.db-shm
+.schema-check.db*
+
+# Данные кейса (кроме эталонной смены, она нужна для автоимпорта)
+data/basic
+data/advanced
+!data/seed
+
+# Документация и артефакты разработки в образе не нужны
+docs
+.jury_tmp
+case2.txt
+hack.txt
+*.md
