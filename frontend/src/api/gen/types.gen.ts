@@ -98,6 +98,8 @@ export type DecisionResponse = {
 
 /**
  * ErrorResponse
+ *
+ * Единый конверт ошибки для всех ручек.
  */
 export type ErrorResponse = {
     /**
@@ -250,6 +252,8 @@ export type ImportSourceOut = {
 
 /**
  * InputValue
+ *
+ * Исходная величина с единицей — для объяснения расчёта на экране.
  */
 export type InputValue = {
     /**
@@ -478,6 +482,8 @@ export type MasterDecisionOut = {
 
 /**
  * MatchedNoteOut
+ *
+ * Заметка мастера с величиной перекрытия остановки — видно, почему она привязана.
  */
 export type MatchedNoteOut = {
     /**
@@ -504,6 +510,8 @@ export type MatchedNoteOut = {
 
 /**
  * MessageOut
+ *
+ * Сообщение контроллера станка — используется и в таймлайне, и в карточке остановки.
  */
 export type MessageOut = {
     /**
@@ -522,6 +530,8 @@ export type MessageOut = {
 
 /**
  * NoteOut
+ *
+ * Заметка мастера — используется и в таймлайне, и в карточке остановки.
  */
 export type NoteOut = {
     /**
@@ -602,6 +612,8 @@ export type ShiftListItem = {
 
 /**
  * ShiftReasons
+ *
+ * Пересчёт по причинам после решения мастера: простой и OEE от категории не зависят.
  */
 export type ShiftReasons = {
     /**

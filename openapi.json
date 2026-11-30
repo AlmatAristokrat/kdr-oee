@@ -168,6 +168,7 @@
         "type": "object"
       },
       "ErrorResponse": {
+        "description": "Единый конверт ошибки для всех ручек.",
         "properties": {
           "detail": {
             "title": "Detail",
@@ -431,6 +432,7 @@
         "type": "object"
       },
       "InputValue": {
+        "description": "Исходная величина с единицей — для объяснения расчёта на экране.",
         "properties": {
           "label": {
             "title": "Label",
@@ -863,6 +865,7 @@
         "type": "object"
       },
       "MatchedNoteOut": {
+        "description": "Заметка мастера с величиной перекрытия остановки — видно, почему она привязана.",
         "properties": {
           "end": {
             "title": "End",
@@ -896,6 +899,7 @@
         "type": "object"
       },
       "MessageOut": {
+        "description": "Сообщение контроллера станка — используется и в таймлайне, и в карточке остановки.",
         "properties": {
           "record_id": {
             "title": "Record Id",
@@ -919,6 +923,7 @@
         "type": "object"
       },
       "NoteOut": {
+        "description": "Заметка мастера — используется и в таймлайне, и в карточке остановки.",
         "properties": {
           "end": {
             "title": "End",
@@ -1035,6 +1040,7 @@
         "type": "object"
       },
       "ShiftReasons": {
+        "description": "Пересчёт по причинам после решения мастера: простой и OEE от категории не зависят.",
         "properties": {
           "downtime_min": {
             "title": "Downtime Min",
