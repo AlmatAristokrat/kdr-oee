@@ -75,8 +75,8 @@ class ImportResponse(BaseModel):
 
 
 def pct(value: float | None) -> float | None:
-    """Доля → проценты с 2 знаками. Округление только здесь, при выводе."""
-    return None if value is None else round(value * 100, 2)
+    """Доля → проценты с 4 знаками. Округление только здесь, при выводе."""
+    return None if value is None else round(value * 100, 4)
 
 
 class ShiftListItem(BaseModel):

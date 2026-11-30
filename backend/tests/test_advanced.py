@@ -19,13 +19,13 @@ def test_incomplete_shift_s10(client: TestClient) -> None:
     assert "покрытие данными 77.78 %" in imported["warnings"][0]["message"]
 
     s = client.get("/api/shifts/S10/summary").json()
-    assert (s["data_complete"], s["no_signal_min"], s["coverage_pct"]) == (False, 100, 77.78)
+    assert (s["data_complete"], s["no_signal_min"], s["coverage_pct"]) == (False, 100, 77.7778)
     assert s["quality_scope"] == "observed_cycles_only"
     assert s["planned_min"] == 450 and s["observed_planned_min"] == 350
     assert (s["downtime_min"], s["run_min"]) == (38, 312)
     assert s["availability"] == pytest.approx(312 / 350)
     assert s["performance"] == pytest.approx(2836 * 6 / 18720)  # 24 с / 4 гнезда = 6 с/шт
-    assert s["oee_pct"] == 78.77
+    assert s["oee_pct"] == 78.7714
     assert any("Нет связи 100 мин" in line for line in s["calculation"])
 
     timeline = client.get("/api/shifts/S10/timeline").json()

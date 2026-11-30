@@ -199,7 +199,12 @@ def test_api_summary_s01(client: TestClient) -> None:
     assert (s["target_good"], s["good"], s["produced"], s["rejected"]) == (1500, 1368, 1440, 72)
     assert (s["shortfall"], s["theoretical_max"]) == (132, 1800)
     assert (s["planned_min"], s["downtime_min"], s["run_min"]) == (450, 50, 400)
-    assert (s["availability_pct"], s["performance_pct"], s["quality_pct"], s["oee_pct"]) == (88.89, 90.0, 95.0, 76.0)
+    assert (s["availability_pct"], s["performance_pct"], s["quality_pct"], s["oee_pct"]) == (
+        88.8889,
+        90.0,
+        95.0,
+        76.0,
+    )
     assert s["availability"] == pytest.approx(400 / 450)
     assert (s["coverage_pct"], s["no_signal_min"], s["data_complete"]) == (100.0, 0, True)
     assert s["inputs"]["ideal_time_s"] == {"value": 21600.0, "unit": "с", "label": "Идеальное время на весь выпуск"}
