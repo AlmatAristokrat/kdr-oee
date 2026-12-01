@@ -13,7 +13,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import models
+from app.ai.prompts import PROMPT_VERSION
 from app.config import get_settings
+from app.stop_service import stop_context
 from tests.conftest import S01_DIR
 
 KEY = "site-secret-key"
@@ -130,3 +132,58 @@ def test_note_validation_and_unknown_stop(client: TestClient) -> None:
 
     missing = client.post("/api/stops/S01-D9/note", json={"text": NOTE})
     assert missing.status_code == 404
+
+
+def test_note_author_and_source_are_returned(client: TestClient, session: Session) -> None:
+    """Имя мастера и источник видны в карточке: у импорта и события автора нет."""
+    _import(client)
+
+    imported = client.get("/api/stops/S01-D0").json()["master_note"]
+    assert imported["author"] is None
+    assert imported["source"] == "import"
+
+    resp = client.post("/api/stops/S01-D0/note", json={"text": NOTE, "author": "Иванов"})
+    assert resp.status_code == 200, resp.text
+    note = resp.json()["master_note"]
+    assert note["author"] == "Иванов"
+    assert note["source"] == "screen"
+
+    event = {
+        "type": "note",
+        "machine_id": "TPA-01",
+        "shift_id": "S01",
+        "time": "2026-11-01T10:10:00+05:00",
+        "payload": {
+            "record_id": "S01-NX",
+            "start": "2026-11-01T09:40:00+05:00",
+            "end": "2026-11-01T10:10:00+05:00",
+            "comment": "Заметка из события",
+        },
+    }
+    assert client.post("/api/events", json=event).status_code == 200
+    session.expire_all()
+    event_note = session.get(models.MasterNote, "S01-NX")
+    assert event_note is not None
+    assert event_note.author is None
+    assert event_note.source == "event"
+
+
+def test_note_author_does_not_change_input_hash(client: TestClient, session: Session) -> None:
+    """Автор и источник — метаданные записи, а не вход ИИ: хеш контекста не меняется."""
+    _import(client)
+    assert client.post("/api/stops/S01-D0/note", json={"text": NOTE, "author": "Иванов"}).status_code == 200
+
+    stop = session.get(models.StateInterval, "S01-D0")
+    assert stop is not None
+    before = stop_context(session, stop).input_hash(PROMPT_VERSION)
+
+    note = session.get(models.MasterNote, "S01-D0-MN0")
+    assert note is not None
+    note.author = "Петров"
+    note.source = "event"
+    session.commit()
+    session.expire_all()
+
+    stop = session.get(models.StateInterval, "S01-D0")
+    assert stop is not None
+    assert stop_context(session, stop).input_hash(PROMPT_VERSION) == before

@@ -12,6 +12,8 @@ from app.emulator import build_events, prepare, run
 from tests.conftest import S01_DIR
 
 STATE_BASE = {"machine_id": "TPA-01", "shift_id": "S01"}
+D0_START = "2026-11-01T09:40:00+05:00"
+D0_END = "2026-11-01T10:10:00+05:00"
 
 
 def state_event(time: str, record_id: str, state: str) -> dict:
@@ -183,6 +185,42 @@ def test_event_within_tolerance_is_applied(client: TestClient) -> None:
     slight = client.post("/api/events", json=state_event("2026-11-01T07:30:00+05:00", "S01-X0", "RUN"))
     assert slight.status_code == 200, slight.text
     assert [r[0] for r in timeline(client)] == ["S01-X0"]
+
+
+# payload для каждого типа события: часы проверяются по event.time, а не по полям payload
+OUT_OF_SHIFT_PAYLOADS = [
+    ("state", {"record_id": "S01-X0", "state": "RUN"}),
+    ("cycle", {"cycle_no": 1, "duration_s": 30.0, "produced": 2}),
+    ("message", {"record_id": "S01-XM", "message": "тест"}),
+    ("note", {"record_id": "S01-XN", "start": D0_START, "end": D0_END, "comment": "тест"}),
+    ("quality", {"produced": 1440, "rejected": 72}),
+]
+
+
+def _event(kind: str, payload: dict, at: str) -> dict:
+    return {"type": kind, "machine_id": "TPA-01", "shift_id": "S01", "time": at, "payload": payload}
+
+
+@pytest.mark.parametrize(("kind", "payload"), OUT_OF_SHIFT_PAYLOADS)
+def test_event_before_shift_is_rejected_for_all_types(client: TestClient, kind: str, payload: dict) -> None:
+    """Сбитые часы контроллера: событие раньше смены — 422 для всех пяти типов."""
+    prepare(client, S01_DIR)
+    resp = client.post("/api/events", json=_event(kind, payload, "2026-10-31T23:00:00+05:00"))
+    assert resp.status_code == 422, resp.text
+    assert "вне смены S01" in resp.json()["detail"]
+
+
+@pytest.mark.parametrize(("kind", "payload"), OUT_OF_SHIFT_PAYLOADS)
+def test_event_after_shift_is_rejected_except_quality(client: TestClient, kind: str, payload: dict) -> None:
+    """Позже смены — 422 для всех, кроме ОТК: сводка приходит после конца смены и принимается."""
+    prepare(client, S01_DIR)
+    resp = client.post("/api/events", json=_event(kind, payload, "2026-11-01T18:00:00+05:00"))
+    if kind == "quality":
+        assert resp.status_code == 200, resp.text
+        assert client.get("/api/shifts/S01/summary").json()["produced"] == 1440
+    else:
+        assert resp.status_code == 422, resp.text
+        assert "вне смены S01" in resp.json()["detail"]
 
 
 def test_tolerance_comes_from_settings(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

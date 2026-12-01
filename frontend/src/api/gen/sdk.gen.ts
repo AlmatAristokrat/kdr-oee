@@ -89,7 +89,7 @@ export const listShifts = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Очистить факты смены (перед прогоном эмулятора)
  *
- * Удаляет states, cycles, messages, notes, quality и кеш классификаций. Сменное задание, перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и решения привязываются к остановкам снова.
+ * Удаляет states, cycles, messages, quality, импортированные заметки, заметки из событий и кеш классификаций. Заметки, написанные мастером на экране (source=screen), сменное задание, перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и данные привязываются к остановкам снова.
  */
 export const resetShift = <ThrowOnError extends boolean = false>(options: Options<ResetShiftData, ThrowOnError>): RequestResult<ResetShiftResponses, ResetShiftErrors, ThrowOnError> => (options.client ?? client).post<ResetShiftResponses, ResetShiftErrors, ThrowOnError>({ url: '/api/shifts/{shift_id}/reset', ...options });
 

@@ -88,6 +88,20 @@ def _check_shift_refs(session: Session, parsed: dict[str, list[dict[str, Any]]])
     ]
 
 
+def _screen_note_ids(session: Session, rows: Sequence[dict[str, Any]]) -> set[str]:
+    """Заметки с экрана среди тех, что пришли повторно: импорт не должен сделать их импортированными."""
+    if not rows:
+        return set()
+    ids = [r["record_id"] for r in rows]
+    return set(
+        session.scalars(
+            select(models.MasterNote.record_id).where(
+                models.MasterNote.record_id.in_(ids), models.MasterNote.source == "screen"
+            )
+        )
+    )
+
+
 def import_files(session: Session, files: Mapping[str, bytes], source: str) -> ImportResult:
     """Импорт набора CSV: имя файла → содержимое. Атомарно: либо всё, либо ничего."""
     errors: list[ImportIssue] = []
@@ -121,6 +135,10 @@ def import_files(session: Session, files: Mapping[str, bytes], source: str) -> I
 
     stats: dict[str, TableStats] = {}
     affected: set[tuple[str, str]] = {(r["machine_id"], r["shift_id"]) for rows in parsed.values() for r in rows}
+    # Заметку, написанную мастером на экране, повторный импорт не переписывает: human input главнее
+    screen_notes = _screen_note_ids(session, parsed.get("notes", []))
+    if screen_notes:
+        parsed["notes"] = [r for r in parsed["notes"] if r["record_id"] not in screen_notes]
     try:
         if "shifts" in parsed:
             _ensure_machines(session, {r["machine_id"] for r in parsed["shifts"]})

@@ -137,18 +137,20 @@ def simulation_status() -> dict:
     "/shifts/{shift_id}/reset",
     operation_id="resetShift",
     summary="Очистить факты смены (перед прогоном эмулятора)",
-    description="Удаляет states, cycles, messages, notes, quality и кеш классификаций. Сменное задание, "
-    "перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и решения "
+    description="Удаляет states, cycles, messages, quality, импортированные заметки, заметки из событий "
+    "и кеш классификаций. Заметки, написанные мастером на экране (source=screen), сменное задание, "
+    "перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и данные "
     "привязываются к остановкам снова.",
     response_model=ResetResponse,
     responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
     dependencies=[Depends(require_api_key)],
 )
 def reset_shift(session: SessionDep, shift_id: str, machine_id: str | None = Query(default=None)) -> ResetResponse:
-    """Очистить факты смены: states, cycles, messages, notes, quality и кеш классификаций.
+    """Очистить факты смены: states, cycles, messages, quality, импортированные заметки и кеш классификаций.
 
-    Решения мастера не удаляются. Это человеческий факт, а не производная журнала: прогон смены
-    пересоздаёт те же `record_id`, поэтому решение и его автор снова видны в карточке остановки.
+    Решения мастера и заметки, написанные им на экране (source=screen), не удаляются. Это человеческий
+    факт, а не производная журнала: прогон смены пересоздаёт те же `record_id`, поэтому решение,
+    заметка и их автор снова видны в карточке остановки.
     """
     shift = get_shift(session, shift_id, machine_id)
     deleted: dict[str, int] = {}
@@ -170,9 +172,11 @@ def reset_shift(session: SessionDep, shift_id: str, machine_id: str | None = Que
         ("notes", models.MasterNote),
         ("quality", models.QualityReport),
     ):
-        deleted[name] = session.execute(
-            delete(model).where(model.machine_id == shift.machine_id, model.shift_id == shift.shift_id)
-        ).rowcount
+        stmt = delete(model).where(model.machine_id == shift.machine_id, model.shift_id == shift.shift_id)
+        if model is models.MasterNote:
+            # Заметка мастера с экрана — человеческий ввод, прогон её не стирает (ADR 0009)
+            stmt = stmt.where(models.MasterNote.source != "screen")
+        deleted[name] = session.execute(stmt).rowcount
     session.commit()
     return ResetResponse(shift_id=shift.shift_id, deleted=deleted)
 

@@ -5,7 +5,7 @@
 - заметка привязывается по пересечению интервалов. Заметка объясняет одно событие, поэтому
   каждая заметка уходит к той остановке, с которой пересекается сильнее всего; если у остановки
   несколько заметок — берётся заметка с наибольшим пересечением, а при равном пересечении —
-  записанная позже (мастер уточнил запись).
+  написанная мастером на экране (source=screen), затем записанная позже (мастер уточнил запись).
 - длительность остановки — строго по границам STOP, заметка на неё не влияет.
 """
 
@@ -69,12 +69,20 @@ def _recorded_at(note: Interval) -> datetime:
     return created_at if created_at is not None else note.start
 
 
-def _later_note(candidate: Interval, current: Interval) -> bool:
-    """Позже записанная заметка главнее: мастер уточнил запись, и доводом стала именно она.
+def _preferred_note(candidate: Interval, current: Interval) -> bool:
+    """Какая из двух заметок с равным перекрытием главнее.
+
+    Сначала приоритет источника: заметка, написанная мастером на экране (`source=screen`), — это
+    человеческий ввод, а не реплика журнала, поэтому она остаётся доводом при равном перекрытии.
+    Дальше — прежнее правило: позже записанная заметка главнее, потому что мастер уточнил запись.
 
     `start` остаётся запасным упорядочением только при равном `created_at` — у интервалов без отметки
     записи (чистые входы `matching`) и у заметок, загруженных одним импортом с одним временем записи.
     """
+    candidate_screen = getattr(candidate, "source", None) == "screen"
+    current_screen = getattr(current, "source", None) == "screen"
+    if candidate_screen != current_screen:
+        return candidate_screen
     candidate_at, current_at = _recorded_at(candidate), _recorded_at(current)
     if candidate_at != current_at:
         return candidate_at > current_at
@@ -104,12 +112,12 @@ def match_stops(
         if best_stop is None:
             continue
         current = evidence[best_stop.record_id].note
-        # Ничья по перекрытию — берём заметку, записанную позже: мастер уточнил запись, и доказательством
-        # должна стать именно уточнённая, а не первая из журнала.
+        # Ничья по перекрытию — сначала заметка с экрана, затем записанная позже: мастер уточнил
+        # запись, и доказательством должна стать именно уточнённая, а не первая из журнала.
         if (
             current is None
             or best_overlap > current.overlap_s
-            or (best_overlap == current.overlap_s and _later_note(note, current.note))
+            or (best_overlap == current.overlap_s and _preferred_note(note, current.note))
         ):
             evidence[best_stop.record_id].note = NoteMatch(note=note, overlap_s=best_overlap)
 

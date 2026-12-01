@@ -511,6 +511,10 @@ export type MasterDecisionOut = {
  */
 export type MatchedNoteOut = {
     /**
+     * Author
+     */
+    author: string | null;
+    /**
      * End
      */
     end: string;
@@ -522,6 +526,10 @@ export type MatchedNoteOut = {
      * Record Id
      */
     record_id: string;
+    /**
+     * Source
+     */
+    source: 'import' | 'event' | 'screen';
     /**
      * Start
      */

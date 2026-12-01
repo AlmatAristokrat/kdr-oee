@@ -24,6 +24,9 @@ class MatchedNoteOut(NoteOut):
     """Заметка мастера с величиной перекрытия остановки — видно, почему она привязана."""
 
     overlap_min: float
+    # Имя мастера есть только у заметки с экрана; импорт и события автора не знают
+    author: str | None
+    source: Literal["import", "event", "screen"]
 
 
 class AiResultOut(BaseModel):

@@ -155,6 +155,8 @@ def _parse_note(r: _Row) -> dict[str, Any]:
         "start": start,
         "end": end,
         "text": r.text("comment"),
+        # Источник не приходит из CSV: заметка из файла — импортированная (source в колонках не нужен)
+        "source": "import",
     }
 
 

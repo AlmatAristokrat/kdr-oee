@@ -166,13 +166,17 @@ def build_card(session: Session, stop: models.StateInterval) -> StopCard:
     note = None
     if ctx.note:
         shift = session.get(models.Shift, (stop.machine_id, stop.shift_id))
-        overlap_s = shift_evidence(session, shift)[stop.record_id].note.overlap_s
+        matched = shift_evidence(session, shift)[stop.record_id].note
+        note_row = session.get(models.MasterNote, ctx.note.record_id)
+        overlap_s = matched.overlap_s if matched is not None else 0.0
         note = MatchedNoteOut(
             record_id=ctx.note.record_id,
             start=ctx.note.start,
             end=ctx.note.end,
             text=ctx.note.text,
             overlap_min=overlap_s / 60,
+            author=note_row.author if note_row is not None else None,
+            source=note_row.source if note_row is not None else "import",
         )
     decisions = [
         MasterDecisionOut(category=d.category, comment=d.comment, author=d.author, decided_at=d.decided_at)
@@ -227,6 +231,8 @@ def add_stop_note(session: Session, stop: models.StateInterval, request: NoteReq
 
     Заметка объясняет уже случившийся интервал, поэтому открытый STOP её не принимает (409).
     `record_id` строится от остановки (`S01-D0-MN0`) и не может совпасть с импортированными.
+    `source=screen` отличает эту заметку от импортированных: прогон смены её не удаляет.
+    `author` — уже нормализованное имя мастера (в эндпоинте к нему добавлена метка ключа).
     Прежняя заметка остаётся в базе: `matching.match_stops` берёт заметку с большим перекрытием,
     а новая покрывает остановку целиком — то есть и становится доказательством.
     """
@@ -245,6 +251,8 @@ def add_stop_note(session: Session, stop: models.StateInterval, request: NoteReq
         start=stop.start,
         end=stop.end,
         text=request.text,
+        source="screen",
+        author=request.author.strip(),
     )
     session.add(note)
     session.commit()

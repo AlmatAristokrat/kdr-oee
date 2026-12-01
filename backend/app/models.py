@@ -160,6 +160,11 @@ class MasterNote(Base):
     text: Mapped[str] = mapped_column(Text)
     # Когда заметку записали: при равном перекрытии доказательством становится более поздняя заметка
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    # Откуда заметка: import (CSV), event (шлюз/эмулятор) или screen (мастер написал на экране).
+    # Заметка с экрана — человеческий ввод, поэтому прогон смены её не удаляет (ADR 0009).
+    source: Mapped[str] = mapped_column(String(16), default="import")  # import | event | screen
+    # Имя мастера — только у заметки с экрана; импорт и события автора не знают.
+    author: Mapped[str | None] = mapped_column(String(128))
 
     __table_args__ = (
         _shift_fk(),

@@ -884,6 +884,17 @@
       "MatchedNoteOut": {
         "description": "Заметка мастера с величиной перекрытия остановки — видно, почему она привязана.",
         "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
           "end": {
             "title": "End",
             "type": "string"
@@ -894,6 +905,15 @@
           },
           "record_id": {
             "title": "Record Id",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "import",
+              "event",
+              "screen"
+            ],
+            "title": "Source",
             "type": "string"
           },
           "start": {
@@ -910,7 +930,9 @@
           "start",
           "end",
           "text",
-          "overlap_min"
+          "overlap_min",
+          "author",
+          "source"
         ],
         "title": "MatchedNoteOut",
         "type": "object"
@@ -2498,7 +2520,7 @@
     },
     "/api/shifts/{shift_id}/reset": {
       "post": {
-        "description": "Удаляет states, cycles, messages, notes, quality и кеш классификаций. Сменное задание, перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и решения привязываются к остановкам снова.",
+        "description": "Удаляет states, cycles, messages, quality, импортированные заметки, заметки из событий и кеш классификаций. Заметки, написанные мастером на экране (source=screen), сменное задание, перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и данные привязываются к остановкам снова.",
         "operationId": "resetShift",
         "parameters": [
           {

@@ -5,7 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from app import models
 from app.api.shifts import shift_reasons
-from app.dependencies import ApiKeyDep, SessionDep, require_api_key
+from app.dependencies import ApiKeyDep, SessionDep, require_api_key, resolve_author
 from app.queries import get_stop
 from app.schemas import DecisionRequest, DecisionResponse, ErrorResponse, StopCard
 from app.schemas.stops import NoteRequest
@@ -63,10 +63,9 @@ async def classify(
 )
 def decide(session: SessionDep, record_id: str, body: DecisionRequest, author: ApiKeyDep) -> DecisionResponse:
     stop = get_stop(session, record_id)
-    if author:
-        # Ключ настроен — автор берётся из метки ключа (API_KEY_AUTHOR), а не из тела запроса:
-        # журнал решений нельзя подписать чужим именем с того же рабочего места
-        body = body.model_copy(update={"author": author})
+    # Ключ настроен — метка ключа показывает, откуда пришла запись (с какого рабочего места).
+    # Имя мастера — свободный текст: оно принимается на доверии и лишь сохраняется рядом с меткой
+    body = body.model_copy(update={"author": resolve_author(body.author, author)})
     save_decision(session, stop, body)
     shift = session.get(models.Shift, (stop.machine_id, stop.shift_id))
     return DecisionResponse(stop=build_card(session, stop), shift=shift_reasons(session, shift))
@@ -90,9 +89,9 @@ def decide(session: SessionDep, record_id: str, body: DecisionRequest, author: A
 )
 async def add_note(session: SessionDep, record_id: str, body: NoteRequest, author: ApiKeyDep) -> StopCard:
     stop = get_stop(session, record_id)
-    if author:
-        # Та же логика, что и в решении: с настроенным ключом автора задаёт метка ключа
-        body = body.model_copy(update={"author": author})
+    # Та же логика, что и в решении: имя из формы сохраняется, метка ключа показывает, откуда
+    # пришла запись. Имя — свободный текст и принимается на доверии
+    body = body.model_copy(update={"author": resolve_author(body.author, author)})
     await run_in_threadpool(add_stop_note, session, stop, body)
     await run_in_threadpool(classify_contexts, session, [stop_context(session, stop)])
     return build_card(session, stop)

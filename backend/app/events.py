@@ -107,9 +107,14 @@ def _check_event_time(shift: models.Shift, event: EventIn) -> None:
     Часы шлюза на площадке уходят вперёд или назад незаметно для всех: событие из чужой даты
     молча испортило бы смену (простой на годы, дырки в интервалах, OEE на нуле). Поэтому такое
     событие — невалидный payload (422), а не тихо применённое изменение.
+
+    Исключение — сводка ОТК: её присылают после конца смены, поэтому для `quality` проверяется только
+    нижняя граница (раньше начала смены — те же сбитые часы).
     """
     tolerance = timedelta(minutes=get_settings().event_time_tolerance_min)
-    if event.time < shift.start - tolerance or event.time > shift.end + tolerance:
+    too_early = event.time < shift.start - tolerance
+    too_late = event.type != "quality" and event.time > shift.end + tolerance
+    if too_early or too_late:
         # Рамки — в часовом поясе завода: мастер сверяет их с часами на пульте, а не с UTC
         raise EventError(
             f"Событие {event.time.isoformat()} вне смены {shift.shift_id} "
@@ -127,7 +132,6 @@ def _apply_state(session: Session, shift: models.Shift, event: EventIn) -> bool:
     времени до последней смены состояния, отклоняется как конфликт (409), а не как невалидный payload (422).
     Конец интервала в сравнении не участвует: закрытый позже интервал остаётся повтором того же события.
     """
-    _check_event_time(shift, event)  # рамки смены: событие с чужих часов до записи не доходит (422)
     p = _payload(StatePayload, event)
     record_id = p.record_id or f"{shift.shift_id}-EV-{int(event.time.timestamp())}"
     existing = session.get(models.StateInterval, record_id)
@@ -192,6 +196,10 @@ def _apply_note(session: Session, shift: models.Shift, event: EventIn) -> None:
     p = _payload(NotePayload, event)
     if p.end <= p.start:
         raise EventError("Заметка: end должен быть позже start")
+    existing = session.get(models.MasterNote, p.record_id)
+    if existing is not None and existing.source == "screen":
+        # Заметку мастера с экрана событие не переписывает: human input главнее реплики журнала
+        return
     session.merge(
         models.MasterNote(
             record_id=p.record_id,
@@ -200,6 +208,7 @@ def _apply_note(session: Session, shift: models.Shift, event: EventIn) -> None:
             start=p.start,
             end=p.end,
             text=p.comment,
+            source="event",
         )
     )
 
@@ -226,6 +235,7 @@ def apply_event(session: Session, event: EventIn) -> bool:
     события: тогда данные смены не меняются и фоновая классификация не запускается.
     """
     shift = get_shift(session, event.shift_id, event.machine_id)
+    _check_event_time(shift, event)  # рамки смены — для всех типов: state, cycle, message, note, quality
     if event.type == "state":
         evidence_changed = _apply_state(session, shift, event)
     elif event.type == "cycle":

@@ -73,7 +73,37 @@ def test_decision_author_comes_from_key(client: TestClient, monkeypatch: pytest.
             headers={"X-API-Key": KEY},
         )
         assert resp.status_code == 200
-        assert resp.json()["stop"]["master_decision"]["author"] == "смена А, мастер"
+        # Имя мастера сохраняется, но рядом всегда стоит метка ключа
+        assert resp.json()["stop"]["master_decision"]["author"] == "Иванов (смена А, мастер)"
+
+
+def test_decision_default_author_is_replaced_by_key_label(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Имя из тела — значение по умолчанию «мастер»: в журнале остаётся только метка ключа."""
+    with override_settings(monkeypatch, API_KEY=KEY, API_KEY_AUTHOR="цех-1"):
+        client.post("/api/import", json={"path": str(S01_DIR)}, headers={"X-API-Key": KEY})
+        resp = client.post(
+            "/api/stops/S01-D0/decision",
+            json={"category": "иное"},
+            headers={"X-API-Key": KEY},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["stop"]["master_decision"]["author"] == "цех-1"
+
+
+def test_long_author_keeps_key_label(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Обрезка до 128 символов режет имя, а метка ключа остаётся в конце."""
+    with override_settings(monkeypatch, API_KEY=KEY, API_KEY_AUTHOR="цех-1"):
+        client.post("/api/import", json={"path": str(S01_DIR)}, headers={"X-API-Key": KEY})
+        resp = client.post(
+            "/api/stops/S01-D0/decision",
+            json={"category": "иное", "author": "И" * 128},
+            headers={"X-API-Key": KEY},
+        )
+        assert resp.status_code == 200, resp.text
+        author = resp.json()["stop"]["master_decision"]["author"]
+        assert len(author) == 128
+        assert author.endswith(" (цех-1)")
+        assert author.startswith("И" * 10)
 
 
 def test_oversized_upload_413(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

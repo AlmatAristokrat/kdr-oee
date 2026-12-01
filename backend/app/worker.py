@@ -13,8 +13,11 @@
 Порядок записи держит брокер: очередь oee.ingest объявлена с `x-single-active-consumer`, поэтому
 при нескольких процессах сообщения получает ровно один консьюмер (см. app/bus.py).
 
-Ошибка обработки: сообщение уходит в свой DLQ (oee.ingest.dlq / oee.classify.dlq) — не теряется и
-не блокирует очередь. Повторная доставка безопасна: приём идемпотентен (docs/adr/0006).
+Ошибка обработки: временная ошибка БД (PostgreSQL перезапускается, соединение оборвалось) не
+отправляет сообщение в DLQ — воркер повторяет то же сообщение с растущей паузой, пока база не
+ответит. Остальные ошибки (плохой payload, неизвестная смена, конфликт данных) уходят в свой DLQ
+(oee.ingest.dlq / oee.classify.dlq) — не теряются и не блокируют очередь. Повторная доставка
+безопасна: приём идемпотентен (docs/adr/0006).
 """
 
 import asyncio
@@ -23,6 +26,7 @@ import logging
 from typing import Any
 
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
 from app import bus
 from app.config import get_settings
@@ -33,6 +37,10 @@ from app.schemas import LiveMetrics
 from app.stop_service import classify_shifts
 
 log = logging.getLogger(__name__)
+
+# Пауза перед повтором временной ошибки БД: 1 с, удвоение, потолок 30 с.
+RETRY_INITIAL_S = 1.0
+RETRY_MAX_S = 30.0
 
 
 def apply_threadsafe(payload: dict) -> dict:
@@ -76,16 +84,54 @@ async def handle_classify(message_body: bytes) -> None:
 
 
 async def _drain(queue, handler) -> None:
-    """Читать очередь до остановки: отказ уходит в DLQ очереди, консьюмер продолжает работу."""
+    """Читать очередь до остановки: временную ошибку БД повторять, остальное — в DLQ.
+
+    Временная ошибка — недоступная или оборванная БД: `OperationalError`, `InterfaceError` или
+    `DBAPIError` с `connection_invalidated`. Сообщение не подтверждается и не уходит в DLQ:
+    та же доставка повторяется с паузой 1 с, 2 с, 4 с… до 30 с, пока обработчик не отработает.
+    Так сохраняется порядок: следующее сообщение не обгоняет то, что ждёт базу.
+
+    Остальные ошибки (плохой payload, неизвестная смена, `IntegrityError`) — постоянные: сообщение
+    уходит в DLQ очереди, консьюмер продолжает работу.
+
+    Если суммарное ожидание превысит `consumer_timeout` RabbitMQ (по умолчанию 30 мин), брокер
+    закроет канал и вернёт неподтверждённое сообщение в очередь — потери нет, обработка начнётся
+    заново. Отмена задачи (остановка воркера) во время паузы оставляет сообщение неподтверждённым.
+    """
     async with queue.iterator() as messages:
         async for message in messages:
-            try:
-                await handler(message.body)
-            except Exception:
-                log.exception("Сообщение отклонено, отправляю в DLQ (%s)", queue.name)
-                await message.nack(requeue=False)
-            else:
-                await message.ack()
+            delay = RETRY_INITIAL_S
+            attempt = 0
+            while True:
+                try:
+                    await handler(message.body)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    if not _transient_db_error(exc):
+                        log.exception("Сообщение отклонено, отправляю в DLQ (%s)", queue.name)
+                        await message.nack(requeue=False)
+                        break
+                    attempt += 1
+                    log.warning(
+                        "БД недоступна, повторяю сообщение (%s): попытка %d, пауза %.0f с — %s",
+                        queue.name,
+                        attempt,
+                        delay,
+                        exc,
+                    )
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, RETRY_MAX_S)
+                else:
+                    await message.ack()
+                    break
+
+
+def _transient_db_error(exc: BaseException) -> bool:
+    """Ошибка БД, которая лечится ожиданием: база перезапускается или соединение оборвалось."""
+    if isinstance(exc, (OperationalError, InterfaceError)):
+        return True
+    return isinstance(exc, DBAPIError) and exc.connection_invalidated
 
 
 async def consume_ingest() -> None:
