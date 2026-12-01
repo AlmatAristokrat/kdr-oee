@@ -1,14 +1,15 @@
 """Аналитика: сравнение станков по сменам и замедленные циклы (потери производительности)."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from statistics import mean
 
 from fastapi import APIRouter, Query
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, func, select
+from sqlalchemy.orm import Session
 
 from app import models
 from app.api.shifts import build_summary
-from app.config import get_settings
+from app.config import get_settings, plant_tz
 from app.dependencies import SessionDep
 from app.oee import CATEGORIES, compute_oee
 from app.queries import get_shift, shift_input
@@ -30,27 +31,105 @@ def _avg(values: list[float | None]) -> float | None:
     return mean(known) if known else None
 
 
+def _as_plant_datetime(value: datetime | None) -> datetime | None:
+    """Наивное время из ISO-даты считаем временем завода — так его вводит мастер в фильтре."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=plant_tz())
+
+
+def _shift_filters(
+    machine_id: str | None, date_from: datetime | None, date_to: datetime | None
+) -> list[ColumnElement[bool]]:
+    """Условия отбора смен: станок и период по `Shift.start`.
+
+    `date_to` — включительно; если пришла только дата (00:00), в период входит весь этот день.
+    """
+    date_from, date_to = _as_plant_datetime(date_from), _as_plant_datetime(date_to)
+    conditions: list[ColumnElement[bool]] = []
+    if machine_id:
+        conditions.append(models.Shift.machine_id == machine_id)
+    if date_from is not None:
+        conditions.append(models.Shift.start >= date_from)
+    if date_to is not None:
+        if date_to == date_to.replace(hour=0, minute=0, second=0, microsecond=0):
+            conditions.append(models.Shift.start < date_to + timedelta(days=1))
+        else:
+            conditions.append(models.Shift.start <= date_to)
+    return conditions
+
+
+def _shift_page(
+    session: Session, filters: list[ColumnElement[bool]], machine_id: str, limit: int, offset: int
+) -> list[models.Shift]:
+    """Страница смен одного станка: новые сверху, объём ограничен `limit`.
+
+    Индексы проверены планами SQLite: без фильтра по станку и в диапазоне дат порядок берётся
+    из `ix_shifts_start` («SCAN/SEARCH shifts USING INDEX ix_shifts_start»), с фильтром по станку —
+    поиск по первичному ключу и сортировка только строк этого станка. Новый индекс не нужен;
+    для сеточного роста истории в пилоте пригодится составной `(machine_id, start)`.
+    """
+    return list(
+        session.scalars(
+            select(models.Shift)
+            .where(*filters, models.Shift.machine_id == machine_id)
+            .order_by(models.Shift.start.desc(), models.Shift.machine_id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+
+
 @router.get(
     "/analytics/machines",
     operation_id="getMachineAnalytics",
     summary="Сравнение OEE по станкам и сменам",
+    description="Смены фильтруются по станку и периоду (по `start`), список смен каждого станка отдаётся "
+    "страницей `limit`/`offset` (новые сверху). Сводка считается только по возвращённой странице: "
+    "сколько смен всего подходит под фильтры — в `total_shifts`, сколько посчитано — в `returned_shifts`, "
+    "признак усечения списка — `truncated`.",
     response_model=list[MachineAnalytics],
 )
-def machines(session: SessionDep) -> list[MachineAnalytics]:
-    shifts = session.scalars(select(models.Shift).order_by(models.Shift.machine_id, models.Shift.start)).all()
-    by_machine: dict[str, list] = {}
-    for shift in shifts:
-        by_machine.setdefault(shift.machine_id, []).append(build_summary(session, shift))
+def machines(
+    session: SessionDep,
+    machine_id: str | None = Query(default=None, description="Фильтр по станку"),
+    date_from: datetime | None = Query(
+        default=None, description="Начало периода включительно по времени начала смены (ISO дата или дата-время)"
+    ),
+    date_to: datetime | None = Query(
+        default=None, description="Конец периода включительно по времени начала смены (ISO дата или дата-время)"
+    ),
+    limit: int = Query(default=50, ge=1, le=200, description="Смен на станок в ответе (1..200)"),
+    offset: int = Query(default=0, ge=0, description="Сдвиг страницы смен внутри каждого станка"),
+) -> list[MachineAnalytics]:
+    filters = _shift_filters(machine_id, date_from, date_to)
+
+    # Сколько смен подходит под фильтры по каждому станку — один агрегатный запрос вместо всей истории
+    totals: dict[str, int] = dict(
+        session.execute(
+            select(models.Shift.machine_id, func.count())
+            .where(*filters)
+            .group_by(models.Shift.machine_id)
+            .order_by(models.Shift.machine_id)
+        ).all()
+    )
 
     result = []
-    for machine_id, summaries in by_machine.items():
+    for mid, total_shifts in totals.items():
+        page = _shift_page(session, filters, mid, limit, offset)
+        # Сводка считается только по сменам страницы: работа ограничена limit, а не всей историей
+        summaries = [build_summary(session, shift) for shift in page]
+        returned_shifts = len(summaries)
         reasons = {c: sum(s.minutes_by_reason[c] for s in summaries) for c in CATEGORIES}
         avg_oee = _avg([s.oee for s in summaries])
         result.append(
             MachineAnalytics(
-                machine_id=machine_id,
+                machine_id=mid,
                 products=sorted({s.product for s in summaries}),
-                shifts_count=len(summaries),
+                shifts_count=returned_shifts,
+                total_shifts=total_shifts,
+                returned_shifts=returned_shifts,
+                truncated=offset > 0 or returned_shifts < total_shifts,  # в ответе не весь набор смен
                 avg_oee=avg_oee,
                 avg_availability=_avg([s.availability for s in summaries]),
                 avg_performance=_avg([s.performance for s in summaries]),

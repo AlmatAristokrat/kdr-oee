@@ -6,6 +6,8 @@ from app.schemas.common import PlantDatetime
 
 
 class MachineShiftItem(BaseModel):
+    """Смена в списке станка (элемент страницы, а не всей истории)."""
+
     shift_id: str
     product: str
     start: PlantDatetime
@@ -23,9 +25,23 @@ class MachineShiftItem(BaseModel):
 
 
 class MachineAnalytics(BaseModel):
+    """Сравнение OEE по одному станку.
+
+    Все средние (`avg_*`), суммы (`total_*`), `minutes_by_reason`, `products` и `incomplete_shifts`
+    считаются по возвращённой странице смен, а не по всей истории — это средние по странице,
+    а не по всей истории станка. Границы честные: `total_shifts` — сколько смен подходит под
+    фильтры, `returned_shifts` — сколько из них посчитано и лежит в `shifts` (не больше `limit`),
+    `truncated` — в ответе не весь набор смен (сработали `limit`/`offset`).
+
+    `shifts_count` оставлен для совместимости и равен `returned_shifts`.
+    """
+
     machine_id: str
-    products: list[str]
-    shifts_count: int
+    products: list[str]  # товары страницы
+    shifts_count: int  # = returned_shifts, оставлено для совместимости
+    total_shifts: int  # всего смен, подходящих под фильтры
+    returned_shifts: int  # сколько смен в shifts (посчитано сводкой)
+    truncated: bool  # true — в ответе не весь набор (усечение limit/offset)
     avg_oee: float | None
     avg_availability: float | None
     avg_performance: float | None
@@ -37,7 +53,7 @@ class MachineAnalytics(BaseModel):
     total_downtime_min: float
     minutes_by_reason: dict[str, float]
     incomplete_shifts: list[str]
-    shifts: list[MachineShiftItem]
+    shifts: list[MachineShiftItem]  # страница: новые сверху, не больше limit
 
 
 class SlowCycleItem(BaseModel):

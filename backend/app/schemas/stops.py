@@ -1,8 +1,8 @@
 """Схемы остановок: запись журнала, карточка с вердиктом ИИ, решение мастера."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.oee import CATEGORIES
 from app.schemas.common import MessageOut, NoteOut, PlantDatetime, StopCategory
@@ -72,3 +72,14 @@ class DecisionRequest(BaseModel):
 class DecisionResponse(BaseModel):
     stop: StopCard
     shift: ShiftReasons
+
+
+# Текст заметки обрезается по краям до проверки длины: заметка из одних пробелов — не заметка
+NoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class NoteRequest(BaseModel):
+    """Заметка мастера, написанная прямо на экране остановки — замена бумажному журналу."""
+
+    text: NoteText
+    author: str = Field(default="мастер", min_length=1, max_length=128)

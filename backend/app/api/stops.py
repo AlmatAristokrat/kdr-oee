@@ -8,7 +8,14 @@ from app.api.shifts import shift_reasons
 from app.dependencies import ApiKeyDep, SessionDep, require_api_key
 from app.queries import get_stop
 from app.schemas import DecisionRequest, DecisionResponse, ErrorResponse, StopCard
-from app.stop_service import build_card, classify_contexts, save_decision, stop_context
+from app.schemas.stops import NoteRequest
+from app.stop_service import (
+    add_stop_note,
+    build_card,
+    classify_contexts,
+    save_decision,
+    stop_context,
+)
 
 router = APIRouter(tags=["остановки"])
 
@@ -63,3 +70,29 @@ def decide(session: SessionDep, record_id: str, body: DecisionRequest, author: A
     save_decision(session, stop, body)
     shift = session.get(models.Shift, (stop.machine_id, stop.shift_id))
     return DecisionResponse(stop=build_card(session, stop), shift=shift_reasons(session, shift))
+
+
+@router.post(
+    "/stops/{record_id}/note",
+    operation_id="addStopNote",
+    summary="Добавить заметку мастера к остановке",
+    description="Мастер пишет объяснение на экране — оно ложится в ту же таблицу, что и импортированные "
+    "заметки, и становится доказательством для ИИ. Заметка покрывает интервал остановки, поэтому "
+    "переклассификация идёт без force: меняется input_hash. Возвращается свежая карточка.",
+    response_model=StopCard,
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+    dependencies=[Depends(require_api_key)],
+)
+async def add_note(session: SessionDep, record_id: str, body: NoteRequest, author: ApiKeyDep) -> StopCard:
+    stop = get_stop(session, record_id)
+    if author:
+        # Та же логика, что и в решении: с настроенным ключом автора задаёт метка ключа
+        body = body.model_copy(update={"author": author})
+    await run_in_threadpool(add_stop_note, session, stop, body)
+    await run_in_threadpool(classify_contexts, session, [stop_context(session, stop)])
+    return build_card(session, stop)

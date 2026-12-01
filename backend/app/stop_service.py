@@ -5,7 +5,7 @@ from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app import models
@@ -15,6 +15,7 @@ from app.ai.types import ClassificationResult, MessageInfo, NoteInfo, StopContex
 from app.matching import StopEvidence
 from app.oee import span_seconds
 from app.queries import (
+    ConflictError,
     classifications_for,
     decision_history,
     load_states,
@@ -29,6 +30,7 @@ from app.schemas import (
     MessageOut,
     StopCard,
 )
+from app.schemas.stops import NoteRequest
 
 _LLM_WORKERS = 4  # параллельные запросы к LLM при массовой классификации
 
@@ -218,3 +220,32 @@ def save_decision(session: Session, stop: models.StateInterval, request: Decisio
         )
     )
     session.commit()
+
+
+def add_stop_note(session: Session, stop: models.StateInterval, request: NoteRequest) -> models.MasterNote:
+    """Заметка мастера поверх интервала остановки — новое доказательство для ИИ.
+
+    Заметка объясняет уже случившийся интервал, поэтому открытый STOP её не принимает (409).
+    `record_id` строится от остановки (`S01-D0-MN0`) и не может совпасть с импортированными.
+    Прежняя заметка остаётся в базе: `matching.match_stops` берёт заметку с большим перекрытием,
+    а новая покрывает остановку целиком — то есть и становится доказательством.
+    """
+    if stop.end is None:
+        raise ConflictError(f"Остановка {stop.record_id} ещё не закончилась: заметка объясняет завершённый интервал")
+    prefix = f"{stop.record_id}-MN"
+    added = session.scalar(
+        select(func.count())
+        .select_from(models.MasterNote)
+        .where(models.MasterNote.record_id.startswith(prefix, autoescape=True))
+    )
+    note = models.MasterNote(
+        record_id=f"{prefix}{added or 0}",
+        machine_id=stop.machine_id,
+        shift_id=stop.shift_id,
+        start=stop.start,
+        end=stop.end,
+        text=request.text,
+    )
+    session.add(note)
+    session.commit()
+    return note
