@@ -31,20 +31,19 @@ from app.db import Base
 
 
 class UTCDateTime(TypeDecorator[datetime]):
-    """Хранит timezone-aware время в UTC. SQLite не умеет таймзоны — пишем naive UTC и восстанавливаем при чтении."""
+    """Хранит timezone-aware время в UTC; PostgreSQL отдаёт его в том же поясе."""
 
     impl = DateTime(timezone=True)
     cache_ok = True
 
-    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+    def process_bind_param(self, value: datetime | None, _dialect: Dialect) -> datetime | None:
         if value is None:
             return None
         if value.tzinfo is None:
             raise ValueError(f"Время без часового пояса недопустимо: {value!r}")
-        utc_value = value.astimezone(UTC)
-        return utc_value.replace(tzinfo=None) if dialect.name == "sqlite" else utc_value
+        return value.astimezone(UTC)
 
-    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+    def process_result_value(self, value: datetime | None, _dialect: Dialect) -> datetime | None:
         if value is None:
             return None
         return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)

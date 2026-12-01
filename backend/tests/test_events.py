@@ -4,10 +4,9 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 from app.config import get_settings
-from app.db import engine, make_engine
+from app.db import make_engine
 from app.emulator import build_events, prepare, run
 from tests.conftest import S01_DIR
 
@@ -239,14 +238,7 @@ def test_tolerance_comes_from_settings(client: TestClient, monkeypatch: pytest.M
     assert start.status_code == 200, start.text
 
 
-def test_sqlite_pragmas_for_concurrent_writers(tmp_path: Path) -> None:
-    """SQLite в режиме WAL и с busy_timeout: живой поток событий не ловит database is locked."""
-    fresh = make_engine(f"sqlite:///{tmp_path / 'wal.db'}")
-    pragmas = [fresh]
-    if engine.dialect.name == "sqlite":  # в CI второй режим — PostgreSQL, у него нет PRAGMA
-        pragmas.insert(0, engine)
-    for target in pragmas:
-        with target.connect() as conn:
-            assert conn.execute(text("PRAGMA journal_mode")).scalar() == "wal"
-            assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 5000
-            assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
+def test_sqlite_url_is_rejected(tmp_path: Path) -> None:
+    """SQLite убран из проекта: старый DATABASE_URL падает с понятной ошибкой, а не тихо работает."""
+    with pytest.raises(ValueError, match="SQLite больше не поддерживается"):
+        make_engine(f"sqlite:///{tmp_path / 'oee.db'}")

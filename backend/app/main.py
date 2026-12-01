@@ -23,7 +23,7 @@ from app import __version__, bus, models
 from app.api import analytics, events, health, imports, shifts, stops
 from app.cli.migrate import upgrade_head
 from app.config import get_settings
-from app.db import SessionLocal, init_db
+from app.db import SessionLocal
 from app.events import EventError, manager
 from app.importer import ImportSourceError, ImportValidationError, import_path
 from app.oee import CATEGORIES
@@ -142,10 +142,8 @@ def _auto_import() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if settings.auto_migrate:
-        # Схема — из миграций: одинаково на SQLite и PostgreSQL (см. docs/adr/0001)
+        # Схема — только из миграций (docs/adr/0001); AUTO_MIGRATE=false — схему готовит окружение
         upgrade_head()
-    else:
-        init_db()
     if settings.auto_import_on_start:
         _auto_import()
 
@@ -216,7 +214,7 @@ async def _integrity_error(request: Request, exc: IntegrityError) -> JSONRespons
 
 @app.exception_handler(OperationalError)
 async def _operational_error(request: Request, exc: OperationalError) -> JSONResponse:
-    """База занята или недоступна (SQLite: database is locked при живом потоке событий плюс импорт)."""
+    """База недоступна или оборвала соединение: повторите запрос, когда она поднимется."""
     log.warning("База данных недоступна на %s: %s", request.url.path, exc)
     return JSONResponse(status_code=503, content={"detail": "База данных недоступна, повторите запрос"})
 

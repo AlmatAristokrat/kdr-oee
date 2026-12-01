@@ -6,6 +6,9 @@
 
 Здесь же проверяется разделение путей: очередь записи (`oee.ingest`) только пишет и, если событие
 изменило доказательства для вердикта, ставит задание в очередь классификации (`oee.classify`).
+
+Имена обменов и очередей получают тестовый префикс, а очереди перед каждым обменом очищаются:
+прогон не читает и не стирает сообщения рабочего стенда. RABBITMQ_URL берётся из окружения как есть.
 """
 
 import asyncio
@@ -34,10 +37,31 @@ def _broker_available() -> bool:
     return asyncio.run(probe())
 
 
+# Отдельный префикс: те же имена, что у рабочего стенда, ломали бы его очереди и сообщения
+TEST_PREFIX = "oee.test."
+BUS_NAMES = (
+    "EXCHANGE_EVENTS",
+    "EXCHANGE_STREAM",
+    "QUEUE_INGEST",
+    "EXCHANGE_DLX",
+    "QUEUE_DLQ",
+    "EXCHANGE_CLASSIFY",
+    "QUEUE_CLASSIFY",
+    "EXCHANGE_CLASSIFY_DLX",
+    "QUEUE_CLASSIFY_DLQ",
+)
+
 pytestmark = [
     pytest.mark.bus,
     pytest.mark.skipif(not _broker_available(), reason="RabbitMQ недоступен (локально его нет)"),
 ]
+
+
+@pytest.fixture(autouse=True)
+def isolated_bus_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Все обмены и очереди теста — под своим префиксом, рабочие имена не затрагиваются."""
+    for name in BUS_NAMES:
+        monkeypatch.setattr(bus, name, TEST_PREFIX + getattr(bus, name))
 
 
 def _prepare(client: TestClient) -> None:

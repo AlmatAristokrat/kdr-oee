@@ -65,7 +65,7 @@ class Check:
 def mask_database_url(url: str) -> str:
     """URL без секретов: на сцене экран видят зрители, пароль в чек-листе не нужен.
 
-    SQLite печатаем как есть (там только путь), у сетевых СУБД оставляем драйвер, хост и базу.
+    Оставляем драйвер, хост и базу, без пользователя и пароля.
     """
     if not url:
         return "не задан"
@@ -73,8 +73,6 @@ def mask_database_url(url: str) -> str:
         parts = make_url(url)
     except Exception:
         return url.split("@")[-1]
-    if parts.drivername.startswith("sqlite"):
-        return url
     host = parts.host or "localhost"
     port = f":{parts.port}" if parts.port else ""
     database = f"/{parts.database}" if parts.database else ""
@@ -100,9 +98,12 @@ def _seed_candidates(settings: Settings) -> list[Path]:
 
 def check_config(settings: Settings) -> Check:
     if not settings.database_url:
-        return Check("Конфигурация", "DATABASE_URL не задан — приложение поднимется на oee.db по умолчанию", "fail")
-    # resolved_database_url — абсолютный путь к файлу SQLite: относительный ничего не говорит
-    database = mask_database_url(settings.resolved_database_url)
+        return Check("Конфигурация", "DATABASE_URL не задан — приложение поднимется на локальном PostgreSQL", "fail")
+    if settings.database_url.startswith("sqlite"):
+        return Check(
+            "Конфигурация", "SQLite больше не поддерживается: задайте DATABASE_URL=postgresql+psycopg://...", "fail"
+        )
+    database = mask_database_url(settings.database_url)
     fact = f"настройки читаются, БД {database}, шина {settings.event_bus}"
     return Check("Конфигурация", fact, "ok", details={"database": database})
 
@@ -131,11 +132,11 @@ def check_schema(engine: Engine | None, db_ok: bool) -> Check:
         return Check("Схема", f"ревизию не прочитать: {type(exc).__name__}", "fail", critical=True)
     if revision is None:
         # База, созданная до Alembic (`create_all` или импорт без миграций), приходит без
-        # alembic_version — но `upgrade_head()` такие схемы штампует при старте (см. cli/migrate.py).
-        # Поэтому это предупреждение, а не провал: иначе команда блокирует рабочий стенд.
+        # alembic_version. Автоматически штамповать её нельзя (см. cli/migrate.py), поэтому
+        # предупреждаем и подсказываем, как привести базу в порядок.
         tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
         if tables:
-            fact = f"таблиц {len(tables)}, alembic_version нет — при старте приложение поставит baseline {head}"
+            fact = f"таблиц {len(tables)}, alembic_version нет — схема создана в обход миграций, нужен `task db-reset`"
             return Check("Схема", fact, "warn", critical=False, details={"revision": None, "head": head})
         fact = f"база пустая (голова {head}) — нужен `task migrate` или старт приложения"
         return Check("Схема", fact, "fail", critical=True, details={"revision": None, "head": head})

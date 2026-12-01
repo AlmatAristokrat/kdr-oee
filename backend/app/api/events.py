@@ -121,7 +121,8 @@ def start_simulation(
     with _simulation_lock:
         if _simulation is not None and _simulation.poll() is None:
             raise HTTPException(409, "Эмулятор уже запущен")
-        _simulation = spawn(shift_id, base_url, speed)
+        # Ключ передаём дочернему процессу, иначе эмулятор получит 401 на пишущих эндпоинтах
+        _simulation = spawn(shift_id, base_url, speed, api_key=get_settings().api_key)
     return {"started": True, "shift_id": shift_id, "speed": speed, "url": base_url}
 
 

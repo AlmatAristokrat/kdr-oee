@@ -5,23 +5,28 @@
 работа 400, доступность 88,89 %, производительность 90 %, качество 95 %, OEE 76 %,
 план 1500, факт 1368, недовыпуск 132, теоретический максимум 1800.
 
-Работает на временной БД и без сети: окружение выставляется до импорта приложения, поэтому
-рабочая база и настройки не затрагиваются. Выход 1 — если хотя бы одно число разошлось.
+Работает на временной базе рядом с рабочей и без сети: база создаётся и удаляется самим
+selfcheck, поэтому рабочая база и её данные не затрагиваются. Выход 1 — если хотя бы одно
+число разошлось.
 """
 
 import os
 import sys
-import tempfile
-from pathlib import Path
 
-_TMP_DIR = Path(tempfile.mkdtemp(prefix="oee-selfcheck-"))
-os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DIR / 'selfcheck.db'}"
+from app.cli.db import drop_database, ensure_database, temporary_url
+from app.config import get_settings
+
+_TEMP_URL = temporary_url(get_settings().database_url, prefix="oee_selfcheck_")
+ensure_database(_TEMP_URL)
+os.environ["DATABASE_URL"] = _TEMP_URL
 os.environ["AUTO_IMPORT_ON_START"] = "false"
 os.environ["AUTO_MIGRATE"] = "false"
 os.environ["LLM_PROVIDER"] = "none"  # числа не зависят от модели
+get_settings.cache_clear()
 
 from app.api.shifts import build_summary  # noqa: E402
-from app.db import SessionLocal, init_db  # noqa: E402
+from app.cli.migrate import upgrade  # noqa: E402
+from app.db import SessionLocal, engine  # noqa: E402
 from app.importer import import_path  # noqa: E402
 from app.queries import get_shift  # noqa: E402
 
@@ -50,12 +55,22 @@ EXPECTED: dict[str, float] = {
 
 
 def main() -> int:
-    init_db()
-    with SessionLocal() as session:
-        import_path(session, SEED)
-        summary = build_summary(session, get_shift(session, "S01"))
-        stops = {stop["record_id"]: stop["duration_min"] for stop in _stops(session, "S01")}
+    try:
+        upgrade("head")
+        with SessionLocal() as session:
+            import_path(session, SEED)
+            summary = build_summary(session, get_shift(session, "S01"))
+            stops = {stop["record_id"]: stop["duration_min"] for stop in _stops(session, "S01")}
+        return _report(summary, stops)
+    finally:
+        engine.dispose()
+        try:
+            drop_database(_TEMP_URL)
+        except Exception as exc:  # не маскируем исходную ошибку расчёта
+            print(f"Временную базу удалить не удалось: {type(exc).__name__}", file=sys.stderr)
 
+
+def _report(summary, stops: dict[str, float]) -> int:
     actual = {
         "shift_duration_min": summary.shift_duration_min,
         "break_min": summary.break_min,

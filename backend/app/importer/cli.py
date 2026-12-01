@@ -36,10 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-classify", action="store_true", help="не классифицировать остановки после загрузки")
     args = parser.parse_args(argv)
 
-    from app.db import SessionLocal, init_db
+    from app.db import SessionLocal
     from app.stop_service import classify_shift_keys
 
-    init_db()
+    # Схему готовит Alembic (`task migrate` / `task seed`): create_all в рабочей базе запрещён
     exit_code = 0
     for raw in args.paths:
         with SessionLocal() as session:

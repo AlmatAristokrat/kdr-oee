@@ -5,19 +5,21 @@ dotenv: ['.env']
 
 vars:
   PY: '{{.ROOT_DIR}}/.venv/bin/python'
-  # docker compose или podman compose — что действительно работоспособно в системе:
-  # одного наличия docker может быть мало (нет плагина compose или демон не запущен).
-  # Образы в compose полностью квалифицированы (docker.io/library/...), иначе podman без
-  # registries.conf не резолвит короткие имена.
+  # docker compose / docker-compose / podman-compose — что действительно работоспособно в системе.
+  # Одного наличия docker мало: плагина compose может не быть. podman-compose не умеет `up --wait`,
+  # поэтому готовность базы везде ждём циклом (app.cli.db wait), а не флагом compose.
   COMPOSE:
     sh: >-
       if docker compose version >/dev/null 2>&1; then echo "docker compose";
+      elif docker-compose version >/dev/null 2>&1; then echo "docker-compose";
+      elif podman-compose version >/dev/null 2>&1; then echo "podman-compose";
       elif podman compose version >/dev/null 2>&1; then echo "podman compose";
       else echo "docker compose"; fi
   API_PORT: '{{.API_PORT | default "8000"}}'
   WEB_PORT: '{{.WEB_PORT | default "5173"}}'
   FRONTEND_PORT: '{{.FRONTEND_PORT | default "8080"}}'
   BACKEND_PORT: '{{.BACKEND_PORT | default "8000"}}'
+  DB_WAIT_TIMEOUT: '{{.DB_WAIT_TIMEOUT | default "60"}}'
 
 tasks:
   default:
@@ -43,6 +45,46 @@ tasks:
       - npm --prefix tools/codegen ci --no-audit --no-fund
       - 'echo "Готово. Дальше: task dev (или task demo)"'
 
+  # --- База данных ---------------------------------------------------------------------------
+
+  db-up:
+    desc: Поднять PostgreSQL (если база из DATABASE_URL уже отвечает — ничего не делать)
+    dir: '{{.ROOT_DIR}}'
+    env:
+      PYTHONPATH: '{{.ROOT_DIR}}/backend'
+    cmds:
+      - |
+        set -e
+        if {{.PY}} -m app.cli.db wait --timeout 2 >/dev/null 2>&1; then
+          echo "PostgreSQL уже отвечает"
+          exit 0
+        fi
+        echo "Поднимаю PostgreSQL: {{.COMPOSE}} up -d postgres"
+        {{.COMPOSE}} up -d postgres
+        if {{.PY}} -m app.cli.db wait --timeout {{.DB_WAIT_TIMEOUT}}; then
+          exit 0
+        fi
+        echo "PostgreSQL не поднялся за {{.DB_WAIT_TIMEOUT}} с. Проверьте: {{.COMPOSE}} logs postgres и DATABASE_URL в .env"
+        exit 1
+
+  db-down:
+    desc: Остановить PostgreSQL
+    dir: '{{.ROOT_DIR}}'
+    cmds:
+      - '{{.COMPOSE}} stop postgres || true'
+
+  db-reset:
+    desc: Удалить и создать заново рабочую базу (том и данные других баз не трогаются)
+    dir: '{{.ROOT_DIR}}'
+    env:
+      PYTHONPATH: '{{.ROOT_DIR}}/backend'
+    deps: [db-up]
+    prompt: "Удалить и создать заново рабочую базу из DATABASE_URL? Её данные будут потеряны. [y/N]"
+    cmds:
+      - '{{.PY}} -m app.cli.db reset'
+
+  # --- Разработка и демо ---------------------------------------------------------------------
+
   dev:
     desc: API с автоперезагрузкой + фронтенд
     deps: [api, web]
@@ -50,46 +92,78 @@ tasks:
   api:
     desc: Бэкенд на :{{.API_PORT}} (Swagger — /docs)
     dir: backend
+    deps: [db-up]
     cmds:
-      - '{{.PY}} -m uvicorn app.main:app --reload --host 0.0.0.0 --port {{.API_PORT}}'
+      - >-
+        CORS_ORIGINS=http://localhost:{{.WEB_PORT}},http://127.0.0.1:{{.WEB_PORT}}
+        {{.PY}} -m uvicorn app.main:app --reload --host 0.0.0.0 --port {{.API_PORT}}
 
   web:
     desc: Фронтенд на :{{.WEB_PORT}}
     cmds:
-      - npm --prefix frontend run dev -- --port {{.WEB_PORT}}
+      - 'VITE_API_URL=http://localhost:{{.API_PORT}} npm --prefix frontend run dev -- --port {{.WEB_PORT}}'
 
   seed:
     desc: Загрузить эталонную смену S01 (data/seed/S01)
     dir: backend
+    deps: [db-up]
     cmds:
+      # Схема — только Alembic: перед импортом доводим её до head
+      - task: migrate
       - '{{.PY}} -m app.importer data/seed/S01'
 
   demo:
     desc: Демо с чистого листа — S01 на экране, OEE 76,00 %
-    deps: [api, web]
+    # api и web — долгоживущие задачи, поэтому «Открыть» печатает отдельная ждущая задача:
+    # deps выполняются параллельно, а не до команд demo
+    deps: [api, web, wait-api]
+
+  wait-api:
+    desc: Ждать готовности API и напомнить адрес экрана (используется demo)
+    silent: true
     cmds:
-      - sleep 3
-      - 'echo "Открыть: http://localhost:{{.WEB_PORT}}  (API: http://localhost:{{.API_PORT}}/docs)"'
+      - |
+        set -e
+        for attempt in $(seq 1 60); do
+          if {{.PY}} -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:{{.API_PORT}}/api/ready', timeout=1)" >/dev/null 2>&1; then
+            echo "Открыть: http://localhost:{{.WEB_PORT}}  (API: http://localhost:{{.API_PORT}}/docs)"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "API на http://localhost:{{.API_PORT}} не ответил за 60 с — смотрите логи task api"
+        exit 1
+
+  # --- Проверки ------------------------------------------------------------------------------
 
   test:
-    desc: Тесты бэкенда (без сети и ключей)
+    desc: Тесты бэкенда (без сети и ключей; база — TEST_DATABASE_URL)
+    deps: [db-up]
     cmds:
-      - '{{.PY}} -m pytest'
+      - '{{.PY}} -m pytest -m "not llm and not bus"'
+
+  test-web:
+    desc: Тесты фронтенда (vitest, без сети)
+    cmds:
+      - npm --prefix frontend run test
 
   test-llm:
-    desc: Тесты с живым вызовом модели (нужен ключ в .env)
+    desc: Тесты с живым вызовом модели (настройки из .env; без ключа — skip)
+    deps: [db-up]
     cmds:
       - '{{.PY}} -m pytest -m llm'
 
   selfcheck:
-    desc: Сверить расчёт с контрольной сменой из кейса
+    desc: Сверить расчёт с контрольной сменой из кейса (временная база рядом с рабочей)
     dir: backend
+    deps: [db-up]
     cmds:
       - '{{.PY}} -m app.cli.selfcheck'
 
   preflight:
     desc: Проверить готовность стенда к демонстрации (БД, схема, смена, модель, брокер)
     dir: backend
+    deps: [db-up]
     cmds:
       # аргументы пробрасываются: task preflight -- --probe-llm --json
       - '{{.PY}} -m app.cli.preflight {{.CLI_ARGS}}'
@@ -97,29 +171,24 @@ tasks:
   migrate:
     desc: Применить миграции схемы (Alembic)
     dir: backend
+    deps: [db-up]
     cmds:
       - '{{.PY}} -m app.cli.migrate upgrade'
 
   migrate-check:
     desc: Проверить, что модели и миграции не разошлись
     dir: backend
+    deps: [db-up]
     cmds:
       - '{{.PY}} -m app.cli.migrate check'
 
   schema-check:
-    desc: Миграции применяются на чистой БД, модели им соответствуют
+    desc: Миграции применяются на чистой временной базе, модели им соответствуют
     dir: backend
+    deps: [db-up]
     cmds:
-      # Своя временная база: проверка не зависит от того, что лежит в oee.db разработчика
-      - 'DATABASE_URL=sqlite:///./.schema-check.db {{.PY}} -m app.cli.migrate upgrade'
-      - 'DATABASE_URL=sqlite:///./.schema-check.db {{.PY}} -m app.cli.migrate check'
-      - rm -f .schema-check.db .schema-check.db-wal .schema-check.db-shm
-
-  db-reset:
-    desc: Удалить локальную SQLite-базу (схема и данные создадутся заново)
-    cmds:
-      - rm -f oee.db oee.db-wal oee.db-shm
-      - 'echo "Удалено: oee.db"'
+      # Временная база рядом с рабочей: создаётся, проверяется и удаляется даже при ошибке
+      - '{{.PY}} -m app.cli.db schema-check'
 
   lint:
     desc: ruff + oxlint + tsc
@@ -142,6 +211,7 @@ tasks:
     cmds:
       - '{{.PY}} -m ruff format backend'
       - '{{.PY}} -m ruff check --fix backend'
+
   gen:
     desc: Обновить openapi.json и клиент фронтенда
     cmds:
@@ -161,14 +231,18 @@ tasks:
 
   check:
     desc: Приёмка волны — тесты, линтеры, генерация, схема, сборка
+    deps: [db-up]
     cmds:
       - task: lint
       - task: typecheck
       - task: test
+      - task: test-web
       - task: selfcheck
       - task: gen-check
       - task: schema-check
       - task: build
+
+  # --- Контейнеры ----------------------------------------------------------------------------
 
   docker-up:
     desc: Поднять все в контейнерах (docker compose или podman compose)

@@ -5,8 +5,27 @@ on:
   pull_request:
 
 jobs:
+  # Основная приёмка: линтеры, типы, тесты, selfcheck, генерация клиента, схема и сборка.
+  # Всё — на настоящем PostgreSQL: SQLite из проекта убран, тесты работают с TEST_DATABASE_URL.
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: oee
+          POSTGRES_USER: oee
+          POSTGRES_PASSWORD: oee
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oee -d oee"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://oee:oee@localhost:5432/oee
+      TEST_DATABASE_URL: postgresql+psycopg://oee:oee@localhost:5432/oee_test
     steps:
       - uses: actions/checkout@v4
 
@@ -40,8 +59,15 @@ jobs:
       # Тесты, линтеры, проверка актуальности OpenAPI-клиента, схема и сборка фронтенда.
       - run: task check
 
-  # Образы собираются, но не запускаются: локального docker-демона нет, а именно этот путь
-  # жюри и площадка запускают первой командой. Здесь ловятся ошибки Dockerfile и compose.
+      # Рабочая база в CI пустая: проверяем повторный migrate, сид и готовность стенда.
+      - name: Миграции, сид и preflight
+        run: |
+          task migrate
+          task migrate
+          task seed
+          task preflight
+
+  # Образы и compose: проверяем ровно тот путь, которым стенд запускают на площадке.
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -51,44 +77,29 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose pull --quiet
-      - name: Собрать бэкенд
-        run: docker build -f backend/Dockerfile -t kdr-oee-backend:ci .
-      - name: Собрать фронтенд
-        run: docker build -f frontend/Dockerfile -t kdr-oee-frontend:ci ./frontend
+      - name: Поднять стенд
+        run: docker compose up -d --build
+      - name: Дождаться готовности и проверить API и экран
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8000/api/ready >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://localhost:8000/api/ready
+          curl -fsS http://localhost:8000/api/health
+          curl -fsS http://localhost:8080/ | grep -qi '<div id="root">'
+      - name: Логи при ошибке
+        if: failure()
+        run: docker compose logs --tail=200
+      - name: Остановить стенд
+        if: always()
+        run: docker compose down -v
 
-  # Третий режим: события через реальный брокер (docs/adr/0004). Локально RabbitMQ нет,
-  # поэтому интеграция проверяется только здесь.
+  # Третий режим: события через реальный брокер (docs/adr/0004). PostgreSQL здесь тоже нужен:
+  # conftest готовит тестовую базу, а тесты шины пишут события в неё.
   test-rabbitmq:
-    runs-on: ubuntu-latest
-    services:
-      rabbitmq:
-        image: rabbitmq:3.13-management-alpine
-        env:
-          RABBITMQ_DEFAULT_USER: oee
-          RABBITMQ_DEFAULT_PASS: oee
-        ports:
-          - 5672:5672
-        options: >-
-          --health-cmd "rabbitmq-diagnostics -q ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - run: cp .env.example .env
-      - run: uv sync --frozen
-      - name: Тесты шины
-        env:
-          EVENT_BUS: rabbitmq
-          RABBITMQ_URL: amqp://oee:oee@localhost:5672/
-        run: .venv/bin/python -m pytest -m bus -q
-
-  # Второй режим СУБД: те же тесты на настоящем PostgreSQL (docs/adr/0001).
-  # Локально проверить нельзя — нет сервера, поэтому CI здесь единственный источник правды.
-  test-postgres:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -104,6 +115,23 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3.13-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: oee
+          RABBITMQ_DEFAULT_PASS: oee
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://oee:oee@localhost:5432/oee
+      TEST_DATABASE_URL: postgresql+psycopg://oee:oee@localhost:5432/oee_test
+      EVENT_BUS: rabbitmq
+      RABBITMQ_URL: amqp://oee:oee@localhost:5672/
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -111,14 +139,5 @@ jobs:
           enable-cache: true
       - run: cp .env.example .env
       - run: uv sync --frozen
-      - name: Миграции
-        env:
-          DATABASE_URL: postgresql+psycopg://oee:oee@localhost:5432/oee
-        run: |
-          cd backend
-          ../.venv/bin/python -m app.cli.migrate upgrade
-          ../.venv/bin/python -m app.cli.migrate check
-      - name: Тесты на PostgreSQL
-        env:
-          DATABASE_URL: postgresql+psycopg://oee:oee@localhost:5432/oee
-        run: .venv/bin/python -m pytest -q
+      - name: Тесты шины
+        run: .venv/bin/python -m pytest -m bus -q

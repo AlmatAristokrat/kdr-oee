@@ -7,7 +7,9 @@ COPY . .
 
 # Пусто — фронтенд ходит в /api и /ws на том же origin (nginx проксирует в backend).
 ARG VITE_API_URL=""
+ARG VITE_API_KEY=""
 ENV VITE_API_URL=$VITE_API_URL
+ENV VITE_API_KEY=$VITE_API_KEY
 RUN npm run build
 
 FROM docker.io/library/nginx:1.27-alpine

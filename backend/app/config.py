@@ -11,6 +11,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # backend/app/config.py -> корень репозитория
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+# Единый текст отказа от SQLite: его показывают и старт приложения, и служебный CLI.
+SQLITE_ERROR = (
+    "SQLite больше не поддерживается: задайте DATABASE_URL=postgresql+psycopg://"
+    "пользователь:пароль@хост:5432/база (см. .env.example)"
+)
+
 
 def resolve_project_path(path: str | Path) -> Path:
     """Относительные пути считаем от корня проекта, а не от текущего каталога."""
@@ -25,7 +31,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    database_url: str = "sqlite:///./oee.db"
+    # PostgreSQL — единственная СУБД проекта (docs/adr/0001). SQLite больше не поддерживается.
+    database_url: str = "postgresql+psycopg://oee:oee@localhost:5432/oee"
     data_dir: str = "./data"
     plant_timezone: str = "Asia/Almaty"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -59,8 +66,8 @@ class Settings(BaseSettings):
     # поэтому compose задаёт http://127.0.0.1:8000.
     simulation_url: str = ""
 
-    # Схема создаётся миграциями при старте (демо, площадка). В тестах выключено:
-    # conftest создаёт схему через create_all, чтобы 94 теста не платили за alembic.
+    # Схема создаётся миграциями при старте (демо, площадка). Тесты выключают это поле:
+    # их схему готовит conftest в отдельной базе TEST_DATABASE_URL.
     auto_migrate: bool = True
 
     # Демо из коробки: если БД пустая, при старте грузится эталонная смена S01
@@ -88,12 +95,7 @@ class Settings(BaseSettings):
 
     @property
     def resolved_database_url(self) -> str:
-        """sqlite:///./x.db -> абсолютный путь от корня проекта; остальные URL без изменений."""
-        prefix = "sqlite:///"
-        if self.database_url.startswith(prefix):
-            raw = self.database_url[len(prefix) :]
-            if raw and raw != ":memory:" and not raw.startswith("/"):
-                return prefix + str(resolve_project_path(raw))
+        """URL подключения как есть: относительных путей у PostgreSQL нет."""
         return self.database_url
 
     @property

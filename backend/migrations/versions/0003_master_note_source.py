@@ -35,17 +35,14 @@ NOTES = "master_notes"
 
 def upgrade() -> None:
     # Сначала nullable: у существующих строк значения ещё нет
-    with op.batch_alter_table(NOTES) as batch_op:
-        batch_op.add_column(sa.Column("source", sa.String(length=16), nullable=True))
-        batch_op.add_column(sa.Column("author", sa.String(length=128), nullable=True))
+    op.add_column(NOTES, sa.Column("source", sa.String(length=16), nullable=True))
+    op.add_column(NOTES, sa.Column("author", sa.String(length=128), nullable=True))
     notes = sa.table(NOTES, sa.column("record_id", sa.String), sa.column("source", sa.String))
     op.execute(notes.update().where(notes.c.record_id.like("%-MN%")).values(source="screen"))
     op.execute(notes.update().where(~notes.c.record_id.like("%-MN%")).values(source="import"))
-    with op.batch_alter_table(NOTES) as batch_op:
-        batch_op.alter_column("source", existing_type=sa.String(length=16), nullable=False)
+    op.alter_column(NOTES, "source", existing_type=sa.String(length=16), nullable=False)
 
 
 def downgrade() -> None:
-    with op.batch_alter_table(NOTES) as batch_op:
-        batch_op.drop_column("author")
-        batch_op.drop_column("source")
+    op.drop_column(NOTES, "author")
+    op.drop_column(NOTES, "source")

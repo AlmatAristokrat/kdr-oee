@@ -89,17 +89,17 @@ def test_warns_when_shift_not_loaded(capsys, head_at_head) -> None:
 
 
 def test_warns_but_does_not_fail_on_legacy_schema(capsys) -> None:
-    """Таблицы есть, alembic_version нет — это состояние БД до миграций.
+    """Таблицы есть, alembic_version нет — схема создана в обход миграций.
 
-    При старте приложение штампует baseline (см. cli/migrate.py::upgrade_head), поэтому команда
-    предупреждает, но не объявляет стенд нерабочим: иначе она блокировала бы живой стенд.
+    `upgrade_head` такую базу не штампует, а останавливается с инструкцией (см. cli/migrate.py),
+    поэтому preflight предупреждает и подсказывает `task db-reset`, но стенд не объявляет мёртвым.
     """
     code = preflight.main([])
     out = capsys.readouterr().out
 
     assert code == 0
     assert "! Схема" in out
-    assert "baseline" in out
+    assert "task db-reset" in out
 
 
 def test_fails_on_empty_database(capsys) -> None:
@@ -120,7 +120,7 @@ def test_fails_on_empty_database(capsys) -> None:
 
 def test_fails_when_db_unreachable(capsys, monkeypatch) -> None:
     """Каталога нет — соединение падает, и это критично; схема даже не проверяется."""
-    broken = get_settings().model_copy(update={"database_url": "sqlite:////nonexistent-oee-dir/oee.db"})
+    broken = get_settings().model_copy(update={"database_url": "postgresql+psycopg://oee:oee@127.0.0.1:1/oee_test"})
     monkeypatch.setattr(preflight, "get_settings", lambda: broken)
 
     code = preflight.main([])
@@ -204,4 +204,4 @@ def test_postgres_password_masked() -> None:
 
     assert masked == "postgresql+psycopg://db:5432/oee"
     assert "s3cret" not in masked
-    assert preflight.mask_database_url("sqlite:////tmp/x.db").startswith("sqlite:///")
+    assert preflight.mask_database_url("") == "не задан"

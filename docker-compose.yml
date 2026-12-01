@@ -1,11 +1,15 @@
 services:
-  # Площадка: PostgreSQL. Демо с нулевыми зависимостями — `task dev` на SQLite (docs/adr/0001).
+  # Площадка: PostgreSQL — единственная СУБД проекта (docs/adr/0001).
+  # Порт публикуется только на localhost: база не должна светиться в сеть площадки.
   postgres:
     image: docker.io/library/postgres:17-alpine
     environment:
       POSTGRES_DB: oee
       POSTGRES_USER: oee
+      # Пароль должен совпадать с паролем в DATABASE_URL ниже
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-oee}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - oee-pg:/var/lib/postgresql/data
     healthcheck:
@@ -16,14 +20,15 @@ services:
       start_period: 5s
     restart: unless-stopped
 
-  # Шина событий: приём отделён от рассылки (docs/adr/0004). Консоль: http://localhost:15672
+  # Шина событий: приём отделён от рассылки (docs/adr/0004). Консоль — только на localhost.
   rabbitmq:
     image: docker.io/library/rabbitmq:3.13-management-alpine
     environment:
       RABBITMQ_DEFAULT_USER: oee
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-oee}
     ports:
-      - "${RABBITMQ_CONSOLE_PORT:-15672}:15672"
+      - "127.0.0.1:${RABBITMQ_CONSOLE_PORT:-15672}:15672"
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -45,11 +50,18 @@ services:
       EVENT_BUS: rabbitmq
       RABBITMQ_URL: amqp://oee:${RABBITMQ_PASSWORD:-oee}@rabbitmq:5672/
       DATA_DIR: /app/data
-      AUTO_MIGRATE: "true"
-      AUTO_IMPORT_ON_START: "true"
-      AUTO_IMPORT_PATH: data/seed/S01
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      # Пилот и площадка меняют это в .env, а не правкой compose
+      AUTO_IMPORT_ON_START: ${AUTO_IMPORT_ON_START:-true}
+      AUTO_IMPORT_PATH: ${AUTO_IMPORT_PATH:-data/seed/S01}
+      API_KEY: ${API_KEY:-}
+      API_KEY_AUTHOR: ${API_KEY_AUTHOR:-мастер}
       # эмулятор шлёт события самому себе; внешний адрес из запроса внутри контейнера не работает
       SIMULATION_URL: http://127.0.0.1:8000
+    # Локальная модель на хосте: из контейнера localhost — это сам контейнер.
+    # В .env укажите OLLAMA_BASE_URL=http://host.docker.internal:11434/v1 (или host.containers.internal).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
@@ -83,7 +95,10 @@ services:
       RABBITMQ_URL: amqp://oee:${RABBITMQ_PASSWORD:-oee}@rabbitmq:5672/
       DATA_DIR: /app/data
       AUTO_MIGRATE: "false"
+      # Воркер только разбирает очередь: автоимпорт — задача backend при старте
       AUTO_IMPORT_ON_START: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./data:/app/data:ro
     depends_on:
@@ -99,6 +114,8 @@ services:
       args:
         # Пусто — тот же origin, nginx проксирует /api и /ws в backend.
         VITE_API_URL: ""
+        # Ключ вшивается в сборку: иначе экран в контейнере получает 401 от пишущих эндпоинтов
+        VITE_API_KEY: ${API_KEY:-}
     ports:
       - "${FRONTEND_PORT:-8080}:80"
     depends_on:

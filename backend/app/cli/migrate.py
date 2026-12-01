@@ -1,11 +1,10 @@
 """Миграции схемы: `python -m app.cli.migrate {upgrade,downgrade,check,current}`.
 
-Alembic — единственный способ менять схему на площадке. Приложение применяет `upgrade head`
-при старте, если `AUTO_MIGRATE=true` (по умолчанию); тесты ставят `AUTO_MIGRATE=false` и создают
-схему через `Base.metadata.create_all`, чтобы 94 теста не платили за миграции.
+Alembic — единственный способ менять схему. Приложение применяет `upgrade head` при старте,
+если `AUTO_MIGRATE=true` (по умолчанию); тесты ставят `AUTO_MIGRATE=false` и готовят схему в
+отдельной базе `TEST_DATABASE_URL`, чтобы не зависеть от рабочей базы.
 
-`check` — это `alembic check`: падает, если модели разошлись с миграциями. Именно он держит
-SQLite и PostgreSQL в одном состоянии.
+`check` — это `alembic check`: падает, если модели разошлись с миграциями.
 """
 
 import argparse
@@ -41,9 +40,10 @@ def upgrade(revision: str = "head") -> None:
 def upgrade_head() -> None:
     """Применить все миграции — вызывается из lifespan приложения.
 
-    База, созданная до Alembic (`create_all` работал и раньше), приходит без `alembic_version`,
-    и `upgrade` падает на «table already exists». Поэтому такую схему сначала помечаем
-    baseline-ревизией и только потом доводим до head.
+    Основной случай — пустая база: `upgrade` создаёт схему с нуля. Если таблицы уже есть,
+    а `alembic_version` нет, схема создана в обход миграций (`create_all` или старый прототип).
+    Автоматически штамповать её нельзя: ревизия может не совпадать с фактическими таблицами,
+    и `upgrade` упадёт или испортит данные. Поэтому останавливаемся с инструкцией.
     """
     config = alembic_config()
     engine = make_engine(get_settings().resolved_database_url)
@@ -53,11 +53,12 @@ def upgrade_head() -> None:
     finally:
         engine.dispose()
 
-    legacy = bool(tables - {"alembic_version"}) and "alembic_version" not in tables
-    if legacy:
-        base = ScriptDirectory.from_config(config).get_base()
-        log.warning("Схема есть, alembic_version отсутствует — ставлю baseline %s", base)
-        command.stamp(config, base)
+    if tables and "alembic_version" not in tables:
+        raise RuntimeError(
+            "В базе есть таблицы, но нет alembic_version: схема создана в обход миграций. "
+            "Приведите базу в порядок: `task db-reset` удалит и создаст её заново, "
+            "либо сверьте схему вручную и поставьте ревизию `alembic stamp`."
+        )
     command.upgrade(config, "head")
 
 
@@ -78,7 +79,7 @@ def current_revision(reuse: Engine | None = None) -> str | None:
     """Ревизия, записанная в БД (`alembic_version`); None — миграции не применялись.
 
     `reuse` — готовый движок (его передаёт `/api/ready`, чтобы не создавать пул на каждый опрос),
-    иначе движок по `DATABASE_URL`. Используется `/api/ready`: схему от старого `create_all` видно именно так.
+    иначе движок по `DATABASE_URL`.
     """
     engine = reuse or make_engine(get_settings().resolved_database_url)
     try:

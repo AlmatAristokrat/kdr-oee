@@ -35,34 +35,16 @@ STOPS = "state_intervals"
 
 # Имя, которое FK из 0001 получил на PostgreSQL автоматически (у констрейнта не было explicit name)
 PG_FK = "master_decisions_stop_record_id_fkey"
-# Имя, под которым тот же констрейнт собирается в batch-режиме SQLite: рефлексия теряет имена
-# безымянных констрейнтов, поэтому конвенция даёт им имена в стиле PostgreSQL
-BATCH_FK = "fk_master_decisions_stop_record_id_state_intervals"
-FK_NAMING_CONVENTION = {"fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s"}
-
-
-def _on_sqlite() -> bool:
-    return op.get_bind().dialect.name == "sqlite"
 
 
 def _drop_decisions_fk() -> None:
-    """Снять FK `master_decisions.stop_record_id → state_intervals.record_id` на обоих диалектах."""
-    if _on_sqlite():
-        # SQLite не умеет ALTER TABLE … DROP CONSTRAINT: batch пересобирает таблицу без констрейнта,
-        # сохраняя колонку и индекс ix_master_decisions_stop
-        with op.batch_alter_table(DECISIONS, naming_convention=FK_NAMING_CONVENTION) as batch_op:
-            batch_op.drop_constraint(BATCH_FK, type_="foreignkey")
-    else:
-        op.drop_constraint(PG_FK, DECISIONS, type_="foreignkey")
+    """Снять FK `master_decisions.stop_record_id → state_intervals.record_id`."""
+    op.drop_constraint(PG_FK, DECISIONS, type_="foreignkey")
 
 
 def _create_decisions_fk() -> None:
     """Вернуть FK в том виде, в котором его создала 0001 — вместе с ON DELETE CASCADE."""
-    if _on_sqlite():
-        with op.batch_alter_table(DECISIONS, naming_convention=FK_NAMING_CONVENTION) as batch_op:
-            batch_op.create_foreign_key(BATCH_FK, STOPS, ["stop_record_id"], ["record_id"], ondelete="CASCADE")
-    else:
-        op.create_foreign_key(PG_FK, DECISIONS, STOPS, ["stop_record_id"], ["record_id"], ondelete="CASCADE")
+    op.create_foreign_key(PG_FK, DECISIONS, STOPS, ["stop_record_id"], ["record_id"], ondelete="CASCADE")
 
 
 def upgrade() -> None:

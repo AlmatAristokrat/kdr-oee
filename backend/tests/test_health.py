@@ -1,7 +1,8 @@
 """Живость и готовность: по этим эндпоинтам стартует compose и решается, пускать ли трафик.
 
 `/api/live` — процесс жив (БД не трогаем), `/api/ready` — БД отвечает и схема на голове миграций.
-Тесты работают на `create_all`, поэтому миграционную таблицу `alembic_version` ставят вручную.
+Тесты работают на `create_all` в отдельной тестовой базе, поэтому миграционную таблицу
+`alembic_version` ставят вручную.
 """
 
 from fastapi.testclient import TestClient
@@ -11,8 +12,8 @@ from app.api import health as health_module
 from app.cli.migrate import head_revision
 from app.db import engine, make_engine
 
-# Каталога нет — соединение падает на connect, как у недоступной БД
-BROKEN_DB_URL = "sqlite:////nonexistent-oee-dir/oee.db"
+# Порт закрыт — соединение падает на connect, как у недоступной БД
+BROKEN_DB_URL = "postgresql+psycopg://oee:oee@127.0.0.1:1/oee_test"
 
 
 def test_health_ok(client: TestClient) -> None:

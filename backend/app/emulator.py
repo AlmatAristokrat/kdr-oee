@@ -11,17 +11,22 @@
 import argparse
 import csv
 import io
+import logging
+import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import httpx
 
-from app.config import resolve_project_path
+from app.config import get_settings, resolve_project_path
 from app.events import EVENT_ORDER
+
+log = logging.getLogger(__name__)
 
 PLAN_FILES = ("shifts.csv", "planned_breaks.csv")
 
@@ -122,21 +127,36 @@ def run(client: httpx.Client, directory: Path, speed: float, reset: bool = True,
     return live
 
 
-def spawn(shift_id: str, base_url: str, speed: float) -> subprocess.Popen:
+def _relay_output(stream: IO[str]) -> None:
+    """Вывод дочернего эмулятора — в журнал API: иначе ошибки кнопки «Play» исчезают."""
+    for line in stream:
+        log.info("эмулятор: %s", line.rstrip())
+
+
+def spawn(shift_id: str, base_url: str, speed: float, api_key: str | None = None) -> subprocess.Popen:
     """Запустить эмулятор отдельным процессом — кнопка «Play» на экране смены.
 
     Тот же код, что и в CLI: не нужен второй путь публикации событий, и работает при любом
-    `EVENT_BUS` — события уйдут в брокер так же, как от реального шлюза.
+    `EVENT_BUS` — события уйдут в брокер так же, как от реального шлюза. Ключ API передаётся
+    окружением, а не аргументом: аргументы видны в `ps` любому пользователю процесса.
     """
     directory = resolve_project_path(f"data/seed/{shift_id}")
     if not directory.is_dir():
         raise FileNotFoundError(f"Нет набора {directory}")
-    return subprocess.Popen(
+    env = os.environ.copy()
+    if api_key:
+        env["API_KEY"] = api_key
+    process = subprocess.Popen(
         [sys.executable, "-m", "app.emulator", str(directory), "--url", base_url, "--speed", str(speed)],
         cwd=resolve_project_path("backend"),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
+    if process.stdout is not None:
+        threading.Thread(target=_relay_output, args=(process.stdout,), daemon=True).start()
+    return process
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -145,14 +165,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--url", default="http://localhost:8000", help="адрес OEE-системы")
     parser.add_argument("--speed", type=float, default=600, help="ускорение времени (0 — без пауз)")
     parser.add_argument("--no-reset", action="store_true", help="не очищать факты смены перед прогоном")
+    parser.add_argument("--api-key", default=None, help="ключ X-API-Key; по умолчанию API_KEY из настроек")
     args = parser.parse_args(argv)
 
     directory = Path(args.directory)
     if not directory.exists():
-        from app.config import resolve_project_path
-
         directory = resolve_project_path(args.directory)
-    with httpx.Client(base_url=args.url, timeout=30) as client:
+    api_key = args.api_key if args.api_key is not None else get_settings().api_key
+    headers = {"X-API-Key": api_key} if api_key else {}
+    with httpx.Client(base_url=args.url, timeout=30, headers=headers) as client:
         live = run(client, directory, args.speed, reset=not args.no_reset)
     print(
         f"Готово: выпуск {live.get('produced')}, простой {live.get('downtime_min', 0):.0f} мин, "

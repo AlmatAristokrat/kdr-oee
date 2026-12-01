@@ -1,6 +1,6 @@
 """Окружение Alembic: URL из настроек приложения, метаданные из моделей.
 
-Два отступления от шаблона, оба нужны для перехода SQLite → PostgreSQL без правок кода:
+Отступления от шаблона:
 - `render_item` печатает `app.models.UTCDateTime()` вместо внутренностей TypeDecorator,
   иначе автогенерация теряет тип времени и миграция расходится с моделями;
 - `compare_type=True` — чтобы `alembic check` ловил изменения типов, а не только таблиц.
@@ -55,8 +55,6 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             render_item=render_item,
             compare_type=True,
-            # SQLite не умеет ALTER COLUMN — будущие миграции делаются через batch
-            render_as_batch=engine.dialect.name == "sqlite",
         )
         with context.begin_transaction():
             context.run_migrations()

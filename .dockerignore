@@ -1,5 +1,5 @@
 # Контекст сборки бэкенда — корень репозитория, поэтому отсекаем всё лишнее:
-# без этого в образ попадают .venv, node_modules и локальная БД.
+# без этого в образ попадают .venv, node_modules и артефакты разработки.
 
 .git
 .github
@@ -14,10 +14,9 @@
 frontend/node_modules
 tools/codegen/node_modules
 
-oee.db
-oee.db-wal
-oee.db-shm
-.schema-check.db*
+**/*.db
+**/*.db-*
+.notes
 
 # Данные кейса (кроме эталонной смены, она нужна для автоимпорта)
 data/basic
