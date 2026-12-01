@@ -356,6 +356,13 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                       <span className="record-id">
                         {card.master_note.record_id} · {fmtTime(card.master_note.start)}–
                         {fmtTime(card.master_note.end)}
+                        {/* Автор есть только у заметки с экрана: импорт и события его не знают */}
+                        {card.master_note.source === 'screen' && (
+                          <>
+                            {' · с экрана'}
+                            {card.master_note.author && ` · ${card.master_note.author}`}
+                          </>
+                        )}
                       </span>
                       {card.end && (
                         <button

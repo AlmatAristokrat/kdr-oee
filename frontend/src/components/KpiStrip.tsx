@@ -1,5 +1,5 @@
 import type { LiveMetrics, ShiftSummary } from '../api'
-import { fmtInt, fmtNum, fmtPct, plural } from '../format'
+import { fmtInt, fmtPct, plural } from '../format'
 
 type Props = {
   summary: ShiftSummary
@@ -19,13 +19,8 @@ export function KpiStrip({ summary, live }: Props) {
   const rejected = summary.rejected
   const rejectionRate =
     rejected !== null && produced !== null && produced > 0 ? (rejected / produced) * 100 : null
-  const runMin = live?.run_min ?? summary.run_min
   const downtimeMin = live?.downtime_min ?? summary.downtime_min
   const stopsCount = live?.stops_count ?? summary.stops_count
-  const availability =
-    live?.availability_so_far !== null && live?.availability_so_far !== undefined
-      ? live.availability_so_far * 100
-      : summary.availability_pct
 
   return (
     <section className="kpi-strip" aria-label="Показатели смены">
@@ -40,7 +35,7 @@ export function KpiStrip({ summary, live }: Props) {
       </div>
 
       <div className="kpi">
-        <span className="kpi-label">Факт</span>
+        <span className="kpi-label">Годные</span>
         <strong className="kpi-value">
           {fmtInt(fact)} <small>шт</small>
         </strong>
@@ -49,7 +44,7 @@ export function KpiStrip({ summary, live }: Props) {
         </span>
       </div>
 
-      <div className="kpi is-risk">
+      <div className={`kpi${shortfall !== null && shortfall > 0 ? ' is-risk' : ''}`}>
         <span className="kpi-label">Недовыпуск</span>
         <strong className="kpi-value">
           {fmtInt(shortfall)} <small>шт</small>
@@ -70,16 +65,6 @@ export function KpiStrip({ summary, live }: Props) {
       </div>
 
       <div className="kpi">
-        <span className="kpi-label">Работа</span>
-        <strong className="kpi-value">
-          {fmtInt(Math.round(runMin))} <small>мин</small>
-        </strong>
-        <span className="kpi-foot">
-          из {fmtInt(Math.round(summary.observed_planned_min))} плановых
-        </span>
-      </div>
-
-      <div className="kpi">
         <span className="kpi-label">Простой</span>
         <strong className="kpi-value">
           {fmtInt(Math.round(downtimeMin))} <small>мин</small>
@@ -90,24 +75,10 @@ export function KpiStrip({ summary, live }: Props) {
       </div>
 
       <div className="kpi">
-        <span className="kpi-label">Доступность</span>
-        <strong className="kpi-value">{fmtPct(availability, 2)}</strong>
-        <span className="kpi-foot">работа / наблюдаемое</span>
-      </div>
-
-      <div className="kpi">
-        <span className="kpi-label">Цикл</span>
-        <strong className="kpi-value">
-          {fmtNum(summary.inputs.ideal_cycle_s?.value ?? null, 0)} <small>с</small>
-        </strong>
+        <span className="kpi-label">OEE</span>
+        <strong className="kpi-value">{fmtPct(summary.oee_pct, 2)}</strong>
         <span className="kpi-foot">
-          {fmtInt(summary.inputs.active_cavities?.value ?? null)}{' '}
-          {plural(
-            summary.inputs.active_cavities?.value ?? 0,
-            'гнездо',
-            'гнезда',
-            'гнёзд',
-          )}
+          {summary.data_complete ? 'A × P × Q' : 'A × P × Q · оценка'}
         </span>
       </div>
     </section>

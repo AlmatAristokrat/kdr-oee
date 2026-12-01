@@ -9,14 +9,7 @@ import {
 } from '../api'
 import type { FeedStatus } from '../hooks/useShiftFeed'
 import { OFFLINE_POLL_MS } from '../hooks/useShiftFeed'
-import {
-  fmtDate,
-  fmtDuration,
-  fmtPct,
-  fmtTime,
-  fmtWeekday,
-  stateLabel,
-} from '../format'
+import { fmtDate, fmtInt, fmtPct, fmtTime, fmtWeekday, plural } from '../format'
 import {
   IconAlert,
   IconChevronDown,
@@ -83,18 +76,18 @@ export function TopBar({
   onImport,
   hasDecisions = false,
 }: Props) {
-  const currentState = live?.current_state ?? null
-  // Смена закончилась, а сокет жив: «LIVE» рядом с «Смена закрыта» читается как противоречие
-  const streamClosed = live !== null && currentState === null
-  const since = live?.current_state_since
-  const stateMinutes =
-    since && live?.as_of
-      ? (new Date(live.as_of).getTime() - new Date(since).getTime()) / 60000
-      : null
   const asOf = live?.as_of ?? summary?.end
-
-  // Класса .live-offline в стилях нет: офлайн показываем тем же красным акцентом, что и missing.
-  const pillTone = streamClosed || feedStatus === 'offline' ? 'missing' : feedStatus
+  // Смена закончилась, а сокет жив: «LIVE» рядом с «Смена закрыта» читается как противоречие.
+  // Но обрыв сокета важнее: пока идёт опрос, экран обязан сказать об этом.
+  const isClosed = feedStatus === 'live' && live !== null && live.current_state === null
+  // Закрытая смена — нейтральный статус, красный оставляем только для настоящей проблемы.
+  const pillTone = isClosed ? null : feedStatus === 'offline' ? 'missing' : feedStatus
+  const statusLabel = isClosed
+    ? `Смена закрыта${asOf ? ` · данные на ${fmtTime(asOf)}` : ''}`
+    : feedCopy[feedStatus]
+  const statusTitle = isClosed
+    ? 'Смена закрыта: поток событий закончился, экран показывает итог'
+    : feedTitle[feedStatus]
 
   const [simRunning, setSimRunning] = useState(false)
   const [simStarting, setSimStarting] = useState(false)
@@ -139,7 +132,7 @@ export function TopBar({
     if (
       hasDecisions &&
       !window.confirm(
-        'Прогон переигрывает факты смены с нуля (состояния, циклы, сообщения, заметки). Решения мастера сохраняются и снова привязываются к тем же остановкам. Продолжить?',
+        'Прогон переигрывает факты журнала с нуля (состояния, циклы, сообщения). Решения мастера и заметки, добавленные с экрана, сохраняются и снова привязываются к тем же остановкам. Продолжить?',
       )
     )
       return
@@ -191,11 +184,24 @@ export function TopBar({
             <>
               <span className="meta-divider" />
               <span>
-                {fmtDate(summary.start)}, {fmtWeekday(summary.start)}
+                {fmtInt(summary.inputs.active_cavities?.value ?? null)}{' '}
+                {plural(
+                  summary.inputs.active_cavities?.value ?? 0,
+                  'гнездо',
+                  'гнезда',
+                  'гнёзд',
+                )}{' '}
+                × {fmtInt(summary.inputs.ideal_cycle_s?.value ?? null)} с
               </span>
               <span className="meta-divider" />
-              <span className="mono">
-                {fmtTime(summary.start)}–{fmtTime(summary.end)}
+              <span>перерыв {fmtInt(Math.round(summary.break_min))} мин</span>
+              <span className="meta-divider" />
+              <span>
+                {fmtDate(summary.start)}, {fmtWeekday(summary.start)}
+                {' · '}
+                <span className="mono">
+                  {fmtTime(summary.start)}–{fmtTime(summary.end)}
+                </span>
               </span>
             </>
           )}
@@ -218,34 +224,15 @@ export function TopBar({
           <IconChevronDown size={14} />
         </div>
 
-        <div
-          className={`live-pill live-${pillTone}`}
-          title={
-            streamClosed
-              ? 'Смена закрыта: поток событий закончился, экран показывает итог'
-              : feedTitle[feedStatus]
-          }
-        >
+        <div className={`live-pill${pillTone ? ` live-${pillTone}` : ''}`} title={statusTitle}>
           <span className="live-dot" />
-          <span className="live-text">
-            {streamClosed ? 'Поток завершён' : feedCopy[feedStatus]}
-          </span>
-          {feedStatus === 'live' && !streamClosed ? (
+          <span className="live-text">{statusLabel}</span>
+          {feedStatus === 'live' && !isClosed ? (
             <IconWifi size={13} />
           ) : (
             <IconClock size={13} />
           )}
         </div>
-
-        {live && (
-          <span className="state-chip" data-state={currentState ?? 'none'}>
-            <span className="state-dot" />
-            {currentState ? stateLabel(currentState) : 'Смена закрыта'}
-            {stateMinutes !== null && currentState && (
-              <span className="state-since">{fmtDuration(stateMinutes)}</span>
-            )}
-          </span>
-        )}
 
         <button
           type="button"
@@ -292,12 +279,6 @@ export function TopBar({
         >
           <IconRefresh size={17} />
         </button>
-
-        {asOf && (
-          <span className="data-time" title="Последние данные от сервера">
-            данные на <span className="mono">{fmtTime(asOf)}</span>
-          </span>
-        )}
       </div>
     </header>
   )

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { LiveMetrics, ShiftSummary, SlowCycles } from '../api'
 import { fmtInt, fmtNum, fmtPct, fmtTime, plural } from '../format'
 import { IconArrowRight, IconInfo, IconX } from './icons'
@@ -7,6 +7,9 @@ type PanelProps = {
   summary: ShiftSummary
   live: LiveMetrics | null
   slowCycles: SlowCycles | null
+  slowCyclesOpen: boolean
+  onSlowCyclesToggle: (open: boolean) => void
+  slowCyclesRef: RefObject<HTMLDetailsElement | null>
 }
 
 function Gauge({
@@ -41,7 +44,7 @@ function Gauge({
         <div className="gauge-center">
           <span className="gauge-label">OEE</span>
           <div className="gauge-number">
-            {value === null ? '—' : fmtNum(value, 1)}
+            {value === null ? '—' : fmtNum(value, 2)}
             {value !== null && <span className="gauge-pct">%</span>}
           </div>
           <span className="gauge-formula">
@@ -149,12 +152,18 @@ function CalculationDialog({
   )
 }
 
-export function OeePanel({ summary, live, slowCycles }: PanelProps) {
+export function OeePanel({
+  summary,
+  live,
+  slowCycles,
+  slowCyclesOpen,
+  onSlowCyclesToggle,
+  slowCyclesRef,
+}: PanelProps) {
   const [calcOpen, setCalcOpen] = useState(false)
   const liveActive = live !== null && (live.current_state !== null || summary.good === null)
   const runMin = live?.run_min ?? summary.run_min
   const downtimeMin = live?.downtime_min ?? summary.downtime_min
-  const stopsCount = live?.stops_count ?? summary.stops_count
   const liveAvailability =
     live?.availability_so_far !== null && live?.availability_so_far !== undefined
       ? live.availability_so_far * 100
@@ -239,21 +248,6 @@ export function OeePanel({ summary, live, slowCycles }: PanelProps) {
         </div>
 
         <div className="oee-components">
-          <div className="oee-summary-strip">
-            <div>
-              <span>Работа</span>
-              <strong>{fmtInt(Math.round(runMin))} мин</strong>
-            </div>
-            <div>
-              <span>Простой</span>
-              <strong className="text-rust">{fmtInt(Math.round(downtimeMin))} мин</strong>
-            </div>
-            <div>
-              <span>Остановки</span>
-              <strong>{stopsCount}</strong>
-            </div>
-          </div>
-
           <div className="components-list">
             {components.map((component) => (
               <div className="component-row" key={component.key}>
@@ -281,7 +275,12 @@ export function OeePanel({ summary, live, slowCycles }: PanelProps) {
           </div>
 
           {slowCycles && slowCycles.slow_cycles_count > 0 && (
-            <details className="slow-cycles">
+            <details
+              ref={slowCyclesRef}
+              className="slow-cycles"
+              open={slowCyclesOpen}
+              onToggle={(event) => onSlowCyclesToggle(event.currentTarget.open)}
+            >
               <summary>
                 <span className="slow-cycles-title">Замедленные циклы</span>
                 <span className="slow-cycles-figures">

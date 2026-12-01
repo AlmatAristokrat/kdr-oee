@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   API_BASE,
   fetchShifts,
@@ -7,6 +7,7 @@ import {
 } from './api'
 import { TopBar } from './components/TopBar'
 import { KpiStrip } from './components/KpiStrip'
+import { ProductsLosses } from './components/ProductsLosses'
 import { OeePanel } from './components/OeePanel'
 import { ReasonsPanel } from './components/ReasonsPanel'
 import { Timeline } from './components/Timeline'
@@ -16,7 +17,7 @@ import { ImportDialog } from './components/ImportDialog'
 import { IconAlert, IconCheck, IconInfo, IconRefresh, IconUpload, IconX } from './components/icons'
 import { useShiftFeed } from './hooks/useShiftFeed'
 import { categoryLabel } from './categories'
-import { fmtInt, fmtPct, fmtTime } from './format'
+import { fmtInt, fmtPct } from './format'
 
 const initialShift = new URLSearchParams(window.location.search).get('shift')
 
@@ -50,6 +51,11 @@ function App() {
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+  const [stopsHighlighted, setStopsHighlighted] = useState(false)
+  const [slowCyclesOpen, setSlowCyclesOpen] = useState(false)
+  const stopsPanelRef = useRef<HTMLElement>(null)
+  const slowCyclesRef = useRef<HTMLDetailsElement>(null)
+  const highlightTimer = useRef<number | undefined>(undefined)
 
   const feed = useShiftFeed(shiftId)
   const { data, live, feedStatus, loading, refreshing, error, reasonVersion, refresh, applyDecision } =
@@ -102,10 +108,34 @@ function App() {
     document.title = title
   }, [data?.summary])
 
+  useEffect(
+    () => () => {
+      window.clearTimeout(highlightTimer.current)
+    },
+    [],
+  )
+
   const handleShiftChange = (nextShiftId: string) => {
     setShiftId(nextShiftId)
     setSelectedStopId(null)
+    setSlowCyclesOpen(false)
   }
+
+  // «Потери простоя»: прокручиваем журнал остановок и подсвечиваем его ненадолго.
+  const showStops = useCallback(() => {
+    stopsPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setStopsHighlighted(true)
+    window.clearTimeout(highlightTimer.current)
+    highlightTimer.current = window.setTimeout(() => setStopsHighlighted(false), 2600)
+  }, [])
+
+  // «Медленные циклы»: раскрываем список в панели OEE и прокручиваем к нему.
+  const showSlowCycles = useCallback(() => {
+    setSlowCyclesOpen(true)
+    window.requestAnimationFrame(() => {
+      slowCyclesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }, [])
 
   const handleImported = useCallback((importedShifts: string[]) => {
     setShiftsNonce((value) => value + 1)
@@ -216,6 +246,13 @@ function App() {
           <main className="dashboard">
             <KpiStrip summary={data.summary} live={live} />
 
+            <ProductsLosses
+              summary={data.summary}
+              slowCycles={data.slowCycles}
+              onShowStops={showStops}
+              onShowSlowCycles={showSlowCycles}
+            />
+
             {hasNotices && (
               <div className="notices">
                 {!data.summary.data_complete && (
@@ -260,63 +297,30 @@ function App() {
             />
 
             <div className="dashboard-grid">
-              <div className="dashboard-main">
-                <OeePanel summary={data.summary} live={live} slowCycles={data.slowCycles} />
-                <ReasonsPanel
-                  summary={data.summary}
-                  live={live}
-                  stops={data.stops}
-                  slowCycles={data.slowCycles}
-                  reasonVersion={reasonVersion}
-                />
-              </div>
-
-              <aside className="dashboard-side">
-                <StopsPanel
-                  stops={data.stops}
-                  live={live}
-                  started={data.timeline.intervals.length > 0}
-                  selectedStopId={selectedStopId}
-                  onSelect={setSelectedStopId}
-                />
-
-                <section className="panel shift-meta-panel">
-                  <div className="panel-head">
-                    <div>
-                      <span className="eyebrow">Контекст</span>
-                      <h2>Параметры смены</h2>
-                    </div>
-                    <span className="panel-badge">{data.summary.machine_id}</span>
-                  </div>
-                  <div className="shift-meta-list">
-                    <div>
-                      <span>Изделие</span>
-                      <strong>{data.summary.product}</strong>
-                    </div>
-                    <div>
-                      <span>План</span>
-                      <strong>{fmtInt(Math.round(data.summary.observed_planned_min))} мин</strong>
-                    </div>
-                    <div>
-                      <span>Перерыв</span>
-                      <strong>{fmtInt(Math.round(data.summary.break_min))} мин</strong>
-                    </div>
-                    <div>
-                      <span>Связь</span>
-                      <strong>{fmtPct(data.summary.coverage_pct)}</strong>
-                    </div>
-                  </div>
-                  <div className="shift-meta-foot">
-                    <span className={`data-flag ${data.summary.data_complete ? 'is-ok' : 'is-warn'}`}>
-                      {data.summary.data_complete ? 'данные полные' : 'неполные данные'}
-                    </span>
-                    <span className="mono">
-                      {fmtTime(data.summary.start)}–{fmtTime(data.summary.end)}
-                    </span>
-                  </div>
-                </section>
-              </aside>
+              <StopsPanel
+                panelRef={stopsPanelRef}
+                highlighted={stopsHighlighted}
+                stops={data.stops}
+                live={live}
+                started={data.timeline.intervals.length > 0}
+                selectedStopId={selectedStopId}
+                onSelect={setSelectedStopId}
+              />
+              <ReasonsPanel
+                summary={data.summary}
+                live={live}
+                reasonVersion={reasonVersion}
+              />
             </div>
+
+            <OeePanel
+              summary={data.summary}
+              live={live}
+              slowCycles={data.slowCycles}
+              slowCyclesOpen={slowCyclesOpen}
+              onSlowCyclesToggle={setSlowCyclesOpen}
+              slowCyclesRef={slowCyclesRef}
+            />
           </main>
         ) : null}
       </div>

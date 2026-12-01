@@ -1,3 +1,4 @@
+import type { RefObject } from 'react'
 import type { LiveMetrics, StopListItem } from '../api'
 import { CATEGORY_COLORS, categoryLabel } from '../categories'
 import { fmtDuration, fmtTime } from '../format'
@@ -9,9 +10,19 @@ type Props = {
   started: boolean
   selectedStopId: string | null
   onSelect: (recordId: string) => void
+  panelRef: RefObject<HTMLElement | null>
+  highlighted: boolean
 }
 
-export function StopsPanel({ stops, live, started, selectedStopId, onSelect }: Props) {
+export function StopsPanel({
+  stops,
+  live,
+  started,
+  selectedStopId,
+  onSelect,
+  panelRef,
+  highlighted,
+}: Props) {
   const pending = stops.filter((stop) => !stop.decided_by_master).length
   const pendingVerb = pending === 1 ? 'ждёт' : 'ждут'
   const asOfMs = live?.as_of ? new Date(live.as_of).getTime() : null
@@ -21,7 +32,10 @@ export function StopsPanel({ stops, live, started, selectedStopId, onSelect }: P
       : stop.duration_min
 
   return (
-    <section className="panel stops-panel">
+    <section
+      ref={panelRef}
+      className={`panel stops-panel${highlighted ? ' is-highlighted' : ''}`}
+    >
       <div className="panel-head">
         <div>
           <span className="eyebrow">Журнал смены</span>
