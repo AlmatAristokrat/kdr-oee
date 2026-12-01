@@ -13,31 +13,35 @@ function Gauge({ value, plannedMin }: { value: number | null; plannedMin: number
   const pct = value === null ? 0 : Math.max(0, Math.min(100, value))
 
   return (
-    <div className="gauge-wrap">
-      <svg className="gauge" viewBox="0 0 200 200" role="img" aria-label={`OEE ${fmtPct(value)}`}>
-        <circle cx="100" cy="100" r="82" className="gauge-track" pathLength={100} />
-        {value !== null && pct > 0 && (
-          <circle
-            cx="100"
-            cy="100"
-            r="82"
-            className="gauge-value"
-            pathLength={100}
-            strokeDasharray={`${pct} 100`}
-            transform="rotate(-90 100 100)"
-          />
-        )}
-      </svg>
+    <div className="gauge-block">
+      <div className="gauge-wrap">
+        <svg className="gauge" viewBox="0 0 200 200" role="img" aria-label={`OEE ${fmtPct(value)}`}>
+          <circle cx="100" cy="100" r="82" className="gauge-track" pathLength={100} />
+          {value !== null && pct > 0 && (
+            <circle
+              cx="100"
+              cy="100"
+              r="82"
+              className="gauge-value"
+              pathLength={100}
+              strokeDasharray={`${pct} 100`}
+              transform="rotate(-90 100 100)"
+            />
+          )}
+        </svg>
 
-      <div className="gauge-center">
-        <span className="gauge-label">OEE</span>
-        <div className="gauge-number">
-          {value === null ? '—' : fmtNum(value, 1)}
-          {value !== null && <span className="gauge-pct">%</span>}
+        <div className="gauge-center">
+          <span className="gauge-label">OEE</span>
+          <div className="gauge-number">
+            {value === null ? '—' : fmtNum(value, 1)}
+            {value !== null && <span className="gauge-pct">%</span>}
+          </div>
+          <span className="gauge-formula">A × P × Q</span>
         </div>
-        <span className="gauge-formula">A × P × Q</span>
       </div>
 
+      {/* Подпись в обычном потоке: абсолютная позиция внутри 184-пиксельного квадрата
+          налезала на кольцо, а при переносе строк — на 19 px. */}
       <div className="gauge-bottom">
         <span>
           <strong>{fmtPct(value === null ? null : 100 - value)}</strong> потерь
@@ -207,14 +211,13 @@ export function OeePanel({ summary, live, slowCycles }: PanelProps) {
           {summary.oee_pct !== null && (
             <p className="gauge-benchmark">
               <span>
-                Эквивалент полезной работы:{' '}
                 <strong>
                   {fmtInt(Math.round((summary.oee_pct / 100) * summary.observed_planned_min))}
                 </strong>{' '}
-                из {fmtInt(Math.round(summary.observed_planned_min))} мин
+                из {fmtInt(Math.round(summary.observed_planned_min))} мин полезной работы
               </span>
               <span className="gauge-benchmark-scale">
-                Ориентиры: типичный завод ≈ 60 % · мировой класс 85 %
+                типичный завод ≈ 60 % · мировой класс 85 %
               </span>
             </p>
           )}
