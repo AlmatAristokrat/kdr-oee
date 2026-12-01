@@ -5,21 +5,25 @@ import {
   type DecisionResponse,
   type ShiftListItem,
 } from './api'
-import { TopBar } from './components/TopBar'
+import { TopBar, type AppView } from './components/TopBar'
 import { KpiStrip } from './components/KpiStrip'
 import { ProductsLosses } from './components/ProductsLosses'
-import { OeePanel } from './components/OeePanel'
+import { OeeSummary } from './components/OeeSummary'
 import { ReasonsPanel } from './components/ReasonsPanel'
 import { Timeline } from './components/Timeline'
 import { StopsPanel } from './components/StopsPanel'
 import { StopDrawer } from './components/StopDrawer'
 import { ImportDialog } from './components/ImportDialog'
+import { MachinesView } from './components/MachinesView'
+import { SystemDialog } from './components/SystemDialog'
 import { IconAlert, IconCheck, IconInfo, IconRefresh, IconUpload, IconX } from './components/icons'
 import { useShiftFeed } from './hooks/useShiftFeed'
 import { categoryLabel } from './categories'
 import { fmtInt, fmtPct } from './format'
 
-const initialShift = new URLSearchParams(window.location.search).get('shift')
+const initialParams = new URLSearchParams(window.location.search)
+const initialShift = initialParams.get('shift')
+const initialView: AppView = initialParams.get('view') === 'machines' ? 'machines' : 'shift'
 
 function EmptyShifts({ onImport }: { onImport: () => void }) {
   return (
@@ -48,13 +52,15 @@ function App() {
   const [shiftsError, setShiftsError] = useState<string | null>(null)
   const [shiftsNonce, setShiftsNonce] = useState(0)
   const [shiftId, setShiftId] = useState<string | null>(initialShift)
+  const [view, setView] = useState<AppView>(initialView)
+  const [systemOpen, setSystemOpen] = useState(false)
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [stopsHighlighted, setStopsHighlighted] = useState(false)
   const [slowCyclesOpen, setSlowCyclesOpen] = useState(false)
   const stopsPanelRef = useRef<HTMLElement>(null)
-  const slowCyclesRef = useRef<HTMLDetailsElement>(null)
+  const slowCyclesRef = useRef<HTMLDivElement>(null)
   const highlightTimer = useRef<number | undefined>(undefined)
 
   const feed = useShiftFeed(shiftId)
@@ -95,18 +101,23 @@ function App() {
   }, [toast])
 
   useEffect(() => {
-    if (!shiftId) return
     const url = new URL(window.location.href)
-    url.searchParams.set('shift', shiftId)
+    if (shiftId) url.searchParams.set('shift', shiftId)
+    else url.searchParams.delete('shift')
+    if (view === 'machines') url.searchParams.set('view', 'machines')
+    else url.searchParams.delete('view')
     window.history.replaceState(null, '', url)
-  }, [shiftId])
+  }, [shiftId, view])
 
   useEffect(() => {
-    const title = data?.summary
-      ? `${data.summary.shift_id} · ${data.summary.machine_id} — OEE`
-      : 'OEE смены'
+    const title =
+      view === 'machines'
+        ? 'Станки — OEE'
+        : data?.summary
+          ? `${data.summary.shift_id} · ${data.summary.machine_id} — OEE`
+          : 'OEE смены'
     document.title = title
-  }, [data?.summary])
+  }, [data?.summary, view])
 
   useEffect(
     () => () => {
@@ -121,6 +132,19 @@ function App() {
     setSlowCyclesOpen(false)
   }
 
+  const handleViewChange = (nextView: AppView) => {
+    setView(nextView)
+    if (nextView === 'machines') setSelectedStopId(null)
+  }
+
+  // Смена из таблицы станков открывается тем же экраном, что и из шапки.
+  const handleOpenShift = (nextShiftId: string) => {
+    setShiftId(nextShiftId)
+    setSelectedStopId(null)
+    setSlowCyclesOpen(false)
+    setView('shift')
+  }
+
   // «Потери простоя»: прокручиваем журнал остановок и подсвечиваем его ненадолго.
   const showStops = useCallback(() => {
     stopsPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -129,13 +153,16 @@ function App() {
     highlightTimer.current = window.setTimeout(() => setStopsHighlighted(false), 2600)
   }, [])
 
-  // «Медленные циклы»: раскрываем список в панели OEE и прокручиваем к нему.
+  // «Медленные циклы»: раскрываем список в блоке изделий и прокручиваем к нему.
   const showSlowCycles = useCallback(() => {
-    setSlowCyclesOpen(true)
-    window.requestAnimationFrame(() => {
-      slowCyclesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    })
-  }, [])
+    const next = !slowCyclesOpen
+    setSlowCyclesOpen(next)
+    if (next) {
+      window.requestAnimationFrame(() => {
+        slowCyclesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      })
+    }
+  }, [slowCyclesOpen])
 
   const handleImported = useCallback((importedShifts: string[]) => {
     setShiftsNonce((value) => value + 1)
@@ -170,11 +197,25 @@ function App() {
         Boolean(error)),
   )
 
+  // «Следующая непроверенная остановка»: идём по журналу после текущей и заворачиваем в начало.
+  const nextPendingStopId = (() => {
+    if (!data || !selectedStopId) return null
+    const index = data.stops.findIndex((stop) => stop.record_id === selectedStopId)
+    const ordered =
+      index < 0
+        ? data.stops
+        : [...data.stops.slice(index + 1), ...data.stops.slice(0, index)]
+    return ordered.find((stop) => !stop.decided_by_master)?.record_id ?? null
+  })()
+
   return (
     <div className="app-shell">
       <div className="app">
         <header className="app-header">
           <TopBar
+            view={view}
+            onViewChange={handleViewChange}
+            onSystem={() => setSystemOpen(true)}
             shifts={shifts}
             shiftId={shiftId}
             onShiftChange={handleShiftChange}
@@ -188,7 +229,9 @@ function App() {
           />
         </header>
 
-        {shiftsError ? (
+        {view === 'machines' ? (
+          <MachinesView onOpenShift={handleOpenShift} />
+        ) : shiftsError ? (
           <main className="state-stage">
             <section className="state-card">
               <span className="error-icon">
@@ -246,9 +289,13 @@ function App() {
           <main className="dashboard">
             <KpiStrip summary={data.summary} live={live} />
 
+            <OeeSummary summary={data.summary} live={live} />
+
             <ProductsLosses
               summary={data.summary}
               slowCycles={data.slowCycles}
+              slowCyclesOpen={slowCyclesOpen}
+              slowCyclesRef={slowCyclesRef}
               onShowStops={showStops}
               onShowSlowCycles={showSlowCycles}
             />
@@ -312,15 +359,6 @@ function App() {
                 reasonVersion={reasonVersion}
               />
             </div>
-
-            <OeePanel
-              summary={data.summary}
-              live={live}
-              slowCycles={data.slowCycles}
-              slowCyclesOpen={slowCyclesOpen}
-              onSlowCyclesToggle={setSlowCyclesOpen}
-              slowCyclesRef={slowCyclesRef}
-            />
           </main>
         ) : null}
       </div>
@@ -329,10 +367,14 @@ function App() {
         <ImportDialog onClose={() => setImportOpen(false)} onImported={handleImported} />
       )}
 
+      {systemOpen && <SystemDialog onClose={() => setSystemOpen(false)} />}
+
       {selectedStopId && (
         <StopDrawer
           recordId={selectedStopId}
           asOf={live?.as_of ?? null}
+          nextStopId={nextPendingStopId}
+          onNextStop={() => setSelectedStopId(nextPendingStopId)}
           onClose={() => setSelectedStopId(null)}
           onDecided={handleDecided}
         />

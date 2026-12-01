@@ -15,6 +15,7 @@ import { CATEGORY_COLORS, CATEGORY_HINTS, categoryLabel } from '../categories'
 import { fmtDateTime, fmtDuration, fmtNum, fmtPct, fmtTime } from '../format'
 import {
   IconAlert,
+  IconArrowRight,
   IconCheck,
   IconHistory,
   IconMachine,
@@ -28,6 +29,8 @@ import {
 type Props = {
   recordId: string
   asOf: string | null
+  nextStopId: string | null
+  onNextStop: () => void
   onClose: () => void
   onDecided: (response: DecisionResponse) => void
 }
@@ -47,12 +50,21 @@ function readAuthor(): string {
   }
 }
 
-export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
+export function StopDrawer({
+  recordId,
+  asOf,
+  nextStopId,
+  onNextStop,
+  onClose,
+  onDecided,
+}: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
   const [card, setCard] = useState<StopCard | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
+  const decisionRef = useRef<HTMLElement>(null)
   const [category, setCategory] = useState<StopCategory>('иное')
   const [comment, setComment] = useState('')
   const [action, setAction] = useState<Action>(null)
@@ -75,6 +87,8 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
   }, [author])
 
   useEffect(() => {
+    openerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     const dialog = dialogRef.current
     if (dialog && !dialog.open) dialog.showModal()
     const previous = document.body.style.overflow
@@ -89,9 +103,13 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
     setLoading(true)
     setLoadError(null)
     setCard(null)
+    setEditing(false)
+    setLastResult(null)
+    setActionError(null)
     setNoteEditing(false)
     setNoteText('')
     setNoteError(null)
+    dialogRef.current?.querySelector<HTMLElement>('.drawer-head .icon-button')?.focus()
     fetchStopCard(recordId)
       .then((next) => {
         if (!cancelled) setCard(next)
@@ -133,6 +151,12 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
       window.clearInterval(timer)
     }
   }, [card, recordId])
+
+  // Форма исправления и сообщение о сохранении живут в прокручиваемой части — показываем их сами.
+  useEffect(() => {
+    if (editing || lastResult)
+      decisionRef.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' })
+  }, [editing, lastResult])
 
   const startEditing = () => {
     setCategory(card?.final_category ?? card?.ai?.category ?? 'иное')
@@ -211,6 +235,11 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
   }
 
   const close = () => dialogRef.current?.close()
+  const handleClose = () => {
+    const opener = openerRef.current
+    onClose()
+    if (opener?.isConnected) window.requestAnimationFrame(() => opener.focus())
+  }
   const busy = action !== null
   const finalCategory = card?.final_category ?? null
   const finalColor = finalCategory ? CATEGORY_COLORS[finalCategory] : '#92999c'
@@ -225,7 +254,7 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
       ref={dialogRef}
       className="stop-dialog"
       aria-labelledby="stop-dialog-title"
-      onClose={onClose}
+      onClose={handleClose}
       onClick={(event) => {
         if (event.target === dialogRef.current) close()
       }}
@@ -560,8 +589,11 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                   </div>
                 )}
               </section>
+            </>
+          )}
 
-              <section className="decision-block">
+          {card && !loading && (
+            <section className="decision-block" ref={decisionRef}>
                 <div className="decision-head">
                   <h3>Решение мастера</h3>
                   {card.master_decision && (
@@ -649,90 +681,16 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                   </div>
                 )}
 
-                {!editing ? (
-                  card.master_decision ? (
-                    <>
-                      <div className="decision-actions is-single">
-                        <button
-                          type="button"
-                          className="primary-button"
-                          onClick={startEditing}
-                          disabled={busy}
-                        >
-                          <IconPencil size={16} />
-                          Исправить причину
-                        </button>
-                      </div>
-                      <p className="decision-hint">
-                        Категория влияет только на минуты по причинам. Простой и OEE не меняются.
-                      </p>
-                    </>
-                  ) : card.ai?.needs_clarification ? (
-                    <>
-                      {/* ИИ сам просит уточнения — главным действием не может быть «подтвердить его версию» */}
-                      <div className="decision-actions">
-                        <button
-                          type="button"
-                          className="primary-button"
-                          onClick={startEditing}
-                          disabled={busy}
-                        >
-                          <IconPencil size={17} />
-                          Уточнить причину
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={confirmAi}
-                          disabled={busy || !card.ai}
-                        >
-                          <IconCheck size={16} />
-                          Оставить
-                          {card.ai && (
-                            <span className="button-hint">
-                              {categoryLabel(card.final_category ?? card.ai.category)}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                      <p className="decision-hint">
-                        ИИ не уверен: записи расходятся или не хватает данных. Выберите причину сами.
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <div className="decision-actions">
-                        <button
-                          type="button"
-                          className="primary-button"
-                          onClick={confirmAi}
-                          disabled={busy || !card.ai}
-                        >
-                          <IconCheck size={17} />
-                          {action === 'confirm' ? 'Сохраняем…' : 'Подтвердить'}
-                          {card.ai && (
-                            <span className="button-hint">
-                              {categoryLabel(card.final_category ?? card.ai.category)}
-                            </span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={startEditing}
-                          disabled={busy}
-                        >
-                          <IconPencil size={16} />
-                          Исправить
-                        </button>
-                      </div>
-                      <p className="decision-hint">
-                        Категория влияет только на минуты по причинам. Простой и OEE не меняются.
-                      </p>
-                    </>
-                  )
-                ) : (
-                  <form className="correction-form" onSubmit={submitCorrection}>
+                {!editing && (
+                  <p className="decision-hint">
+                    {!card.master_decision && card.ai?.needs_clarification
+                      ? 'ИИ не уверен: записи расходятся или не хватает данных. Выберите причину сами.'
+                      : 'Категория влияет только на минуты по причинам. Простой и OEE не меняются.'}
+                  </p>
+                )}
+
+                {editing && (
+                  <form id="correction-form" className="correction-form" onSubmit={submitCorrection}>
                     <span className="field-label">Верная причина</span>
                     <div className="category-grid">
                       {CATEGORIES.map((option) => (
@@ -770,28 +728,7 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                       />
                     </label>
 
-                    <div className="correction-actions">
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        onClick={() => setEditing(false)}
-                        disabled={busy}
-                      >
-                        Отмена
-                      </button>
-                      <button type="submit" className="primary-button" disabled={busy}>
-                        <IconCheck size={16} />
-                        {action === 'correct' ? 'Сохраняем…' : 'Сохранить причину'}
-                      </button>
-                    </div>
                   </form>
-                )}
-
-                {actionError && (
-                  <div className="action-error" role="alert">
-                    <IconAlert size={15} />
-                    {actionError}
-                  </div>
                 )}
 
                 {card.decision_history.length > 0 && (
@@ -828,10 +765,123 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                     </div>
                   </details>
                 )}
-              </section>
-            </>
+
+            </section>
           )}
         </div>
+
+        {card && !loading && (
+          <div className="drawer-decision">
+                {lastResult && nextStopId && (
+                  <button
+                    type="button"
+                    className="primary-button next-stop-button"
+                    onClick={onNextStop}
+                    aria-label="Открыть следующую непроверенную остановку"
+                  >
+                    Следующая непроверенная остановка
+                    <IconArrowRight size={16} />
+                  </button>
+                )}
+                {!editing ? (
+                  card.master_decision ? (
+                    <>
+                      <div className="decision-actions is-single">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={startEditing}
+                          disabled={busy}
+                        >
+                          <IconPencil size={16} />
+                          Исправить причину
+                        </button>
+                      </div>
+                    </>
+                  ) : card.ai?.needs_clarification ? (
+                    <>
+                      {/* ИИ сам просит уточнения — главным действием не может быть «подтвердить его версию» */}
+                      <div className="decision-actions">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={startEditing}
+                          disabled={busy}
+                        >
+                          <IconPencil size={17} />
+                          Уточнить причину
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={confirmAi}
+                          disabled={busy || !card.ai}
+                        >
+                          <IconCheck size={16} />
+                          Оставить
+                          {card.ai && (
+                            <span className="button-hint">
+                              {categoryLabel(card.final_category ?? card.ai.category)}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="decision-actions">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={confirmAi}
+                          disabled={busy || !card.ai}
+                        >
+                          <IconCheck size={17} />
+                          {action === 'confirm' ? 'Сохраняем…' : 'Подтвердить'}
+                          {card.ai && (
+                            <span className="button-hint">
+                              {categoryLabel(card.final_category ?? card.ai.category)}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={startEditing}
+                          disabled={busy}
+                        >
+                          <IconPencil size={16} />
+                          Исправить
+                        </button>
+                      </div>
+                    </>
+                  )
+                ) : (
+                    <div className="correction-actions">
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => setEditing(false)}
+                        disabled={busy}
+                      >
+                        Отмена
+                      </button>
+                      <button type="submit" form="correction-form" className="primary-button" disabled={busy}>
+                        <IconCheck size={16} />
+                        {action === 'correct' ? 'Сохраняем…' : 'Сохранить причину'}
+                      </button>
+                    </div>
+                )}
+
+                {actionError && (
+                  <div className="action-error" role="alert">
+                    <IconAlert size={15} />
+                    {actionError}
+                  </div>
+                )}
+
+          </div>
+        )}
       </div>
     </dialog>
   )

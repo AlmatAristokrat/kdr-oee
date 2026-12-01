@@ -1,10 +1,13 @@
+import type { RefObject } from 'react'
 import { CATEGORIES, type ShiftSummary, type SlowCycles } from '../api'
-import { fmtInt, fmtNum, fmtPct } from '../format'
+import { fmtInt, fmtNum, fmtPct, fmtTime, plural } from '../format'
 import { IconArrowRight } from './icons'
 
 type Props = {
   summary: ShiftSummary
   slowCycles: SlowCycles | null
+  slowCyclesOpen: boolean
+  slowCyclesRef: RefObject<HTMLDivElement | null>
   onShowStops: () => void
   onShowSlowCycles: () => void
 }
@@ -17,7 +20,14 @@ const minutesText = (minutes: number): string =>
  * циклах. Это потери относительно максимума, а не слагаемые недовыпуска — формулировка
  * не должна намекать, что 200 + 160 дают 132.
  */
-export function ProductsLosses({ summary, slowCycles, onShowStops, onShowSlowCycles }: Props) {
+export function ProductsLosses({
+  summary,
+  slowCycles,
+  slowCyclesOpen,
+  slowCyclesRef,
+  onShowStops,
+  onShowSlowCycles,
+}: Props) {
   const shortfall = summary.shortfall
   const downtimeLost = summary.lost_pieces_downtime
   const slowLost = slowCycles?.lost_pieces_equiv ?? 0
@@ -156,8 +166,14 @@ export function ProductsLosses({ summary, slowCycles, onShowStops, onShowSlowCyc
                     className={rowClass}
                     onClick={onShowSlowCycles}
                     disabled={actionDisabled}
+                    aria-expanded={slowCyclesOpen}
+                    aria-controls={
+                      slowCycles && slowCycles.slow_cycles_count > 0
+                        ? 'slow-cycles-panel'
+                        : undefined
+                    }
                     title="Показать замедленные циклы"
-                    aria-label="Показать замедленные циклы в панели OEE"
+                    aria-label="Показать замедленные циклы"
                   >
                     {content}
                     {!actionDisabled && (
@@ -174,6 +190,34 @@ export function ProductsLosses({ summary, slowCycles, onShowStops, onShowSlowCyc
             })}
           </div>
         </>
+      )}
+
+      {slowCycles && slowCycles.slow_cycles_count > 0 && slowCyclesOpen && (
+        <div className="slow-cycles" id="slow-cycles-panel" ref={slowCyclesRef}>
+          <p>
+            Цикл медленнее порога {fmtNum(slowCycles.threshold_s, 0)} с (идеальный{' '}
+            {fmtNum(slowCycles.ideal_cycle_s, 0)} с × {fmtNum(slowCycles.ratio, 1)}). Это
+            объясняет потерю производительности: {fmtInt(slowCycles.slow_cycles_count)} из{' '}
+            {fmtInt(slowCycles.cycles_total)}{' '}
+            {plural(slowCycles.cycles_total, 'цикл', 'цикла', 'циклов')} · −
+            {fmtNum(slowCycles.lost_seconds / 60, 1)} мин · ≈
+            {fmtInt(Math.round(slowCycles.lost_pieces_equiv))} шт.
+          </p>
+          <ul>
+            {slowCycles.periods.map((period) => (
+              <li key={`${period.from_cycle}-${period.to_cycle}`}>
+                <span className="mono">
+                  {fmtTime(period.start)}–{fmtTime(period.end)}
+                </span>
+                <span>
+                  циклы {period.from_cycle}–{period.to_cycle} · {period.cycles}{' '}
+                  {plural(period.cycles, 'цикл', 'цикла', 'циклов')} · средний{' '}
+                  {fmtNum(period.avg_duration_s, 1)} с
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   )

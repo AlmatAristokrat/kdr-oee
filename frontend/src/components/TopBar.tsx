@@ -14,12 +14,18 @@ import {
   IconAlert,
   IconChevronDown,
   IconClock,
+  IconInfo,
   IconRefresh,
   IconUpload,
   IconWifi,
 } from './icons'
 
+export type AppView = 'shift' | 'machines'
+
 type Props = {
+  view: AppView
+  onViewChange: (view: AppView) => void
+  onSystem: () => void
   shifts: ShiftListItem[]
   shiftId: string | null
   onShiftChange: (shiftId: string) => void
@@ -65,6 +71,9 @@ type SimulationStatus = { running?: boolean; exit_code?: number | null }
 const isRunning = (status: SimulationStatus) => status.running === true
 
 export function TopBar({
+  view,
+  onViewChange,
+  onSystem,
   shifts,
   shiftId,
   onShiftChange,
@@ -209,6 +218,25 @@ export function TopBar({
       </div>
 
       <div className="topbar-actions">
+        <div className="view-switch" role="group" aria-label="Раздел экрана">
+          <button
+            type="button"
+            className={view === 'shift' ? 'is-active' : undefined}
+            aria-pressed={view === 'shift'}
+            onClick={() => onViewChange('shift')}
+          >
+            Смена
+          </button>
+          <button
+            type="button"
+            className={view === 'machines' ? 'is-active' : undefined}
+            aria-pressed={view === 'machines'}
+            onClick={() => onViewChange('machines')}
+          >
+            Станки
+          </button>
+        </div>
+
         <div className="shift-picker">
           <select
             aria-label="Выбрать смену"
@@ -242,6 +270,17 @@ export function TopBar({
         >
           <IconUpload size={15} />
           <span>Импорт</span>
+        </button>
+
+        <button
+          type="button"
+          className="ghost-button topbar-system"
+          onClick={onSystem}
+          aria-label="Система"
+          title="Состояние системы: база, модель, документация API"
+        >
+          <IconInfo size={15} />
+          <span>Система</span>
         </button>
 
         <button

@@ -10,6 +10,7 @@ type Props = {
 
 export function ImportDialog({ onClose, onImported }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [path, setPath] = useState('data/seed/S01')
   const [sources, setSources] = useState<ImportSource[]>([])
@@ -19,6 +20,8 @@ export function ImportDialog({ onClose, onImported }: Props) {
   const [result, setResult] = useState<ImportResult | null>(null)
 
   useEffect(() => {
+    openerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     const dialog = dialogRef.current
     if (dialog && !dialog.open) dialog.showModal()
     const previous = document.body.style.overflow
@@ -48,6 +51,11 @@ export function ImportDialog({ onClose, onImported }: Props) {
   // Пока идёт загрузка, диалог не закрываем: иначе результат импорта теряется
   const close = () => {
     if (!busy) dialogRef.current?.close()
+  }
+  const handleClosed = () => {
+    const opener = openerRef.current
+    onClose()
+    if (opener?.isConnected) window.requestAnimationFrame(() => opener.focus())
   }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -84,7 +92,7 @@ export function ImportDialog({ onClose, onImported }: Props) {
       ref={dialogRef}
       className="import-dialog"
       aria-labelledby="import-dialog-title"
-      onClose={onClose}
+      onClose={handleClosed}
       onCancel={(event) => {
         if (busy) event.preventDefault()
       }}
@@ -147,22 +155,30 @@ export function ImportDialog({ onClose, onImported }: Props) {
 
           <div className="import-or">или загрузите CSV-файлы с компьютера</div>
 
-          <label className="ghost-button import-file">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept=".csv,text/csv"
-              disabled={busy}
-              onChange={(event) => {
-                setFiles(Array.from(event.target.files ?? []))
-                setResult(null)
-                setError(null)
-              }}
-            />
+          <button
+            type="button"
+            className="ghost-button import-file"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy}
+            aria-label={files.length > 0 ? 'Выбрать другие CSV-файлы' : 'Выбрать CSV-файлы'}
+          >
             <IconUpload size={15} />
             {files.length > 0 ? 'Выбрать другие файлы' : 'Выбрать CSV-файлы'}
-          </label>
+          </button>
+          <input
+            ref={fileInputRef}
+            className="import-file-input"
+            type="file"
+            multiple
+            accept=".csv,text/csv"
+            disabled={busy}
+            tabIndex={-1}
+            onChange={(event) => {
+              setFiles(Array.from(event.target.files ?? []))
+              setResult(null)
+              setError(null)
+            }}
+          />
 
           {files.length > 0 && (
             <div className="import-files">

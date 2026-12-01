@@ -13,6 +13,8 @@ export type {
   ImportResponse as ImportResult,
   ImportSourceOut as ImportSource,
   LiveMetrics,
+  MachineAnalytics,
+  MachineShiftItem,
   ShiftListItem,
   ShiftSummary,
   SlowCyclesResponse as SlowCycles,
@@ -44,6 +46,21 @@ export type LiveEvent = {
 export type SocketMessage =
   | { type: 'snapshot'; live: LiveMetrics }
   | { type: 'event'; event: LiveEvent; live: LiveMetrics }
+
+/**
+ * GET /api/health отдаёт свободную схему: поля описаны в backend/app/api/health.py.
+ * Тип объявлен здесь, потому что в OpenAPI у ответа нет свойств.
+ */
+export type HealthInfo = {
+  status?: string
+  version?: string
+  db?: string
+  llm_provider?: string | null
+  llm_model?: string | null
+  llm_ready?: boolean
+  embeddings_model?: string | null
+  embeddings_ready?: boolean
+}
 
 const envBase = import.meta.env.VITE_API_URL as string | undefined
 const envApiKey = import.meta.env.VITE_API_KEY as string | undefined
@@ -81,16 +98,17 @@ type Result<T> = {
 
 /** Ответ SDK → данные или ApiError. Без throwOnError клиент не бросает на HTTP-ошибках. */
 async function unwrap<T>(pending: Promise<Result<T>>): Promise<T> {
+  const unreachable = () =>
+    new ApiError(`Нет связи с сервером OEE (${API_LABEL}). Проверьте, что бэкенд запущен.`, 0)
   let result: Result<T>
   try {
     result = await pending
   } catch {
-    throw new ApiError(
-      `Нет связи с сервером OEE (${API_LABEL}). Проверьте, что бэкенд запущен.`,
-      0,
-    )
+    throw unreachable()
   }
   if (result.error !== undefined) {
+    // Клиент не бросает на обрыве сети, а возвращает ошибку без ответа сервера.
+    if (!result.response) throw unreachable()
     const detail = (result.error as { detail?: string } | undefined)?.detail
     const status = result.response?.status ?? 0
     throw new ApiError(detail ?? `Ошибка запроса (${status})`, status)
@@ -99,6 +117,11 @@ async function unwrap<T>(pending: Promise<Result<T>>): Promise<T> {
 }
 
 export const fetchShifts = () => unwrap(sdk.listShifts())
+
+/** Сравнение станков: средние считаются по возвращённой странице смен. */
+export const fetchMachineAnalytics = () => unwrap(sdk.getMachineAnalytics())
+
+export const fetchHealth = () => unwrap<HealthInfo>(sdk.getHealth())
 
 export const fetchSummary = (shiftId: string) =>
   unwrap(sdk.getShiftSummary({ path: { shift_id: shiftId } }))

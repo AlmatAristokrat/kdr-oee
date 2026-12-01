@@ -1,7 +1,6 @@
 import type { LiveMetrics, ShiftSummary, StopListItem, Timeline as TimelineData } from '../api'
 import { CATEGORY_COLORS, categoryLabel } from '../categories'
 import { fmtDuration, fmtInt, fmtTime, stateLabel } from '../format'
-import { IconActivity, IconClock } from './icons'
 
 type Props = {
   timeline: TimelineData
@@ -31,8 +30,6 @@ export function Timeline({
   const nowPos = nowMs === null ? 0 : pos(new Date(nowMs).toISOString())
 
   const stopsById = new Map(stops.map((stop) => [stop.record_id, stop]))
-  const runMin = live?.run_min ?? summary.run_min
-  const downtimeMin = live?.downtime_min ?? summary.downtime_min
   const noSignalMin = live?.no_signal_min ?? summary.no_signal_min
 
   const hours = span / 3_600_000
@@ -53,51 +50,19 @@ export function Timeline({
     stops.find((stop) => stop.end === null) ??
     [...stops].sort((a, b) => b.duration_min - a.duration_min)[0] ??
     null
-  const highlightCaption =
-    highlighted && highlighted.record_id === selectedStopId
-      ? 'Выбранная остановка'
-      : highlighted && highlighted.end === null
-        ? 'Текущая остановка'
-        : 'Крупнейшая остановка'
   const highlightEnd = highlighted?.end ?? live?.as_of ?? timeline.end
   const highlightLeft = highlighted ? pos(highlighted.start) : 0
   const highlightWidth = highlighted ? Math.max(pos(highlightEnd) - highlightLeft, 1.2) : 0
-  const highlightDuration = highlighted
-    ? highlighted.end
-      ? highlighted.duration_min
-      : (new Date(highlightEnd).getTime() - new Date(highlighted.start).getTime()) / 60000
-    : 0
 
   return (
     <section className="timeline-ribbon" aria-label="Таймлайн смены">
       <div className="timeline-ribbon-head">
         <span className="eyebrow">Таймлайн смены</span>
-        {highlighted && (
-          <button
-            type="button"
-            className="timeline-window-label"
-            onClick={() => onSelectStop(highlighted.record_id)}
-          >
-            <span className="timeline-window-dot" />
-            <span className="timeline-window-caption">{highlightCaption}:</span>
-            {fmtTime(highlighted.start)}–{highlighted.end ? fmtTime(highlighted.end) : 'сейчас'}
-            <span className="timeline-window-sep" aria-hidden="true">
-              ·
-            </span>
-            <strong>{fmtDuration(highlightDuration)}</strong>
-          </button>
+        {noSignalMin > 0 && (
+          <span className="timeline-alert">
+            Нет связи <strong>{fmtInt(Math.round(noSignalMin))} мин</strong>
+          </span>
         )}
-        <div className="timeline-ribbon-stats">
-          <span>
-            <IconActivity size={13} /> Работа <strong>{fmtInt(Math.round(runMin))} мин</strong>
-          </span>
-          <span className="is-stop">
-            <IconClock size={13} /> Простой <strong>{fmtInt(Math.round(downtimeMin))} мин</strong>
-          </span>
-          {noSignalMin > 0 && (
-            <span className="is-alert">Нет связи <strong>{fmtInt(Math.round(noSignalMin))} мин</strong></span>
-          )}
-        </div>
       </div>
 
       <div className="timeline-scroll">

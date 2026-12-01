@@ -121,17 +121,10 @@ export const IconArrowRight = (p: IconProps) => (
     <path d="M5 12h14M13 6l6 6-6 6" />
   </Svg>
 )
-
 export const IconInfo = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="9" />
     <path d="M12 11v5M12 8h.01" />
-  </Svg>
-)
-
-export const IconActivity = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M3 12h4l2.5-7 5 14L17 12h4" />
   </Svg>
 )
 
