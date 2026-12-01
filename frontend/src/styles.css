@@ -762,8 +762,17 @@ a:focus:not(:focus-visible),
   );
 }
 
+/* Полоса остановки окрашена по причине (Timeline.tsx использует CATEGORY_COLORS),
+   поэтому и в легенде — те же четыре цвета, а не один красный. Значения совпадают
+   с CATEGORY_COLORS в categories.ts. */
 .timeline-legend-swatch.is-stop {
-  background: var(--stop);
+  background: linear-gradient(
+    90deg,
+    #b4451f 0 25%,
+    #8a5b06 25% 50%,
+    #2c6b77 50% 75%,
+    #6d766e 75% 100%
+  );
 }
 
 .timeline-seg.is-stop {

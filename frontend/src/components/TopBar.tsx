@@ -34,6 +34,8 @@ type Props = {
   refreshing: boolean
   onRefresh: () => void
   onImport: () => void
+  /** Есть ли уже решения мастера: прогон смены их очистит, поэтому спрашиваем подтверждение */
+  hasDecisions?: boolean
 }
 
 const feedCopy: Record<FeedStatus, string> = {
@@ -62,8 +64,11 @@ export function TopBar({
   refreshing,
   onRefresh,
   onImport,
+  hasDecisions = false,
 }: Props) {
   const currentState = live?.current_state ?? null
+  // Смена закончилась, а сокет жив: «LIVE» рядом с «Смена закрыта» читается как противоречие
+  const streamClosed = live !== null && currentState === null
   const since = live?.current_state_since
   const stateMinutes =
     since && live?.as_of
@@ -111,6 +116,13 @@ export function TopBar({
 
   const handleSimulate = async () => {
     if (!shiftId || simRunning || simStarting) return
+    if (
+      hasDecisions &&
+      !window.confirm(
+        'Прогон переигрывает смену с нуля: факты и решения мастера по этой смене будут очищены. Продолжить?',
+      )
+    )
+      return
     setSimStarting(true)
     setSimError(null)
     try {
@@ -187,18 +199,26 @@ export function TopBar({
         </div>
 
         <div
-          className={`live-pill live-${feedStatus}`}
+          className={`live-pill live-${streamClosed ? 'missing' : feedStatus}`}
           title={
-            feedStatus === 'live'
-              ? 'WebSocket подключён, события эмулятора приходят в реальном времени'
-              : feedStatus === 'connecting'
-                ? 'Подключаемся к WebSocket смены'
-                : 'Живой режим недоступен — данные можно обновить вручную'
+            streamClosed
+              ? 'Смена закрыта: поток событий закончился, экран показывает итог'
+              : feedStatus === 'live'
+                ? 'WebSocket подключён, события эмулятора приходят в реальном времени'
+                : feedStatus === 'connecting'
+                  ? 'Подключаемся к WebSocket смены'
+                  : 'Живой режим недоступен — данные можно обновить вручную'
           }
         >
           <span className="live-dot" />
-          <span className="live-text">{feedCopy[feedStatus]}</span>
-          {feedStatus === 'live' ? <IconWifi size={13} /> : <IconClock size={13} />}
+          <span className="live-text">
+            {streamClosed ? 'Поток завершён' : feedCopy[feedStatus]}
+          </span>
+          {feedStatus === 'live' && !streamClosed ? (
+            <IconWifi size={13} />
+          ) : (
+            <IconClock size={13} />
+          )}
         </div>
 
         {live && (

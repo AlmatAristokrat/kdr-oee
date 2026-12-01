@@ -211,9 +211,9 @@ export function Timeline({
           <span className="timeline-legend-swatch is-run" aria-hidden="true" />
           работа
         </li>
-        <li className="timeline-legend-item" title="Цвет полосы — причина простоя из панели причин">
+        <li className="timeline-legend-item">
           <span className="timeline-legend-swatch is-stop" aria-hidden="true" />
-          остановка
+          остановка — цвет по причине
         </li>
         <li className="timeline-legend-item">
           <span className="timeline-legend-swatch is-break" aria-hidden="true" />

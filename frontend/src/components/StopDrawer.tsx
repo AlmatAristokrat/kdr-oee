@@ -513,6 +513,38 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                         Категория влияет только на минуты по причинам. Простой и OEE не меняются.
                       </p>
                     </>
+                  ) : card.ai?.needs_clarification ? (
+                    <>
+                      {/* ИИ сам просит уточнения — главным действием не может быть «подтвердить его версию» */}
+                      <div className="decision-actions">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={startEditing}
+                          disabled={busy}
+                        >
+                          <IconPencil size={17} />
+                          Уточнить причину
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={confirmAi}
+                          disabled={busy || !card.ai}
+                        >
+                          <IconCheck size={16} />
+                          Оставить
+                          {card.ai && (
+                            <span className="button-hint">
+                              {categoryLabel(card.final_category ?? card.ai.category)}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                      <p className="decision-hint">
+                        ИИ не уверен: записи расходятся или не хватает данных. Выберите причину сами.
+                      </p>
+                    </>
                   ) : (
                     <>
                       <div className="decision-actions">

@@ -91,7 +91,7 @@ export function KpiStrip({ summary, live }: Props) {
 
       <div className="kpi">
         <span className="kpi-label">Доступность</span>
-        <strong className="kpi-value">{fmtPct(availability)}</strong>
+        <strong className="kpi-value">{fmtPct(availability, 2)}</strong>
         <span className="kpi-foot">работа / наблюдаемое</span>
       </div>
 

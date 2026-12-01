@@ -154,6 +154,7 @@ function App() {
             refreshing={refreshing}
             onRefresh={refresh}
             onImport={() => setImportOpen(true)}
+            hasDecisions={data?.stops.some((stop) => stop.decided_by_master) ?? false}
           />
         </header>
 

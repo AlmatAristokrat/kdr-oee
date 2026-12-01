@@ -9,7 +9,15 @@ type PanelProps = {
   slowCycles: SlowCycles | null
 }
 
-function Gauge({ value, plannedMin }: { value: number | null; plannedMin: number }) {
+function Gauge({
+  value,
+  plannedMin,
+  partial,
+}: {
+  value: number | null
+  plannedMin: number
+  partial: boolean
+}) {
   const pct = value === null ? 0 : Math.max(0, Math.min(100, value))
 
   return (
@@ -36,7 +44,10 @@ function Gauge({ value, plannedMin }: { value: number | null; plannedMin: number
             {value === null ? '—' : fmtNum(value, 1)}
             {value !== null && <span className="gauge-pct">%</span>}
           </div>
-          <span className="gauge-formula">A × P × Q</span>
+          <span className="gauge-formula">
+            A × P × Q
+            {partial && ' · оценка'}
+          </span>
         </div>
       </div>
 
@@ -207,7 +218,11 @@ export function OeePanel({ summary, live, slowCycles }: PanelProps) {
 
       <div className="oee-content">
         <div className="oee-gauge-column">
-          <Gauge value={summary.oee_pct} plannedMin={summary.observed_planned_min} />
+          <Gauge
+            value={summary.oee_pct}
+            plannedMin={summary.observed_planned_min}
+            partial={!summary.data_complete}
+          />
           {summary.oee_pct !== null && (
             <p className="gauge-benchmark">
               <span>

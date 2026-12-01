@@ -27,6 +27,8 @@ log = logging.getLogger(__name__)
 DEFAULT_MODELS = {"anthropic": "claude-opus-5-5"}
 MAX_ATTEMPTS = 2  # первая попытка + один повтор при невалидном ответе
 _LOW_CONFIDENCE = 0.6
+# Потолок, когда вердикт опирается только на заметку мастера (сообщение станка нейтрально)
+_ONE_SOURCE_CONFIDENCE = 0.9
 
 
 class LlmAnswer(BaseModel):
@@ -147,6 +149,10 @@ def _finalize(answer: LlmAnswer, ctx: StopContext, model: str) -> Classification
     if needs and not question:
         question = clarification_question(ctx, a, answer.category)
     confidence = min(answer.confidence, _LOW_CONFIDENCE) if needs else answer.confidence
+    if not needs and (a.message is None or a.message.category is None):
+        # Вывод держится только на одной записи (сообщение станка ничего не говорит):
+        # модель в таких случаях склонна заявлять 100 %, а опоры на втором источнике нет.
+        confidence = min(confidence, _ONE_SOURCE_CONFIDENCE)
     evidence = answer.evidence_ids or ctx.record_ids
     return ClassificationResult(
         category=answer.category,
