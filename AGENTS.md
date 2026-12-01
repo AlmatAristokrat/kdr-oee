@@ -12,26 +12,37 @@ FastAPI + SQLAlchemy 2.0 + Pydantic v2 считают OEE смены и прич
 ## Железные правила
 
 1. **Цифры не трогать произвольно.** `450 мин / 50 мин / 400 мин / 88,89 % / 90 % / 95 % / 76 % / 132 шт / 1800 шт`
-   — эталон из кейса. Любая правка `oee.py` проверяется `python -m app.selfcheck`.
-2. **Чистая логика без ввода-вывода.** `oee.py`, `matching.py`, `ai/rules.py` — функции без БД и сети.
-3. **Схема — только Alembic.** `create_all` — только в тестах.
-4. **`core/` не импортирует `modules/`.** Проверяется тестом слоёв.
-5. **Срез пишет только свои таблицы.**
-6. **ИИ за портом.** Новый провайдер — новый адаптер в `modules/ai/`, без правок сервисов.
+   — эталон из кейса. Любая правка `oee.py` проверяется `task selfcheck`.
+2. **Чистая логика без ввода-вывода.** `oee.py`, `matching.py`, `ai/fallback_rules.py`, `ai/types.py`
+   не импортируют `fastapi`/`sqlalchemy`/`httpx`/`pydantic`. Проверяется `backend/tests/test_layering.py`.
+3. **Схема — только Alembic.** `create_all` — только в тестах (`AUTO_MIGRATE=false`).
+4. **Зависимости — в одну сторону:** `main → api → (stop_service | importer | events) → queries → models`;
+   `config`/`db` — фундамент, они не импортируют ничего из `app`.
+5. **Модуль пишет только свои таблицы.** Читать чужие — можно.
+6. **ИИ за поверхностью пакета:** снаружи только `from app.ai import classify_stop, ...`;
+   внутренние модули (`app.ai.classifier`) другим пакетам импортировать нельзя — есть в тесте слоёв.
 7. **Данные жюри не коммитить.** `.jury_tmp/` в `.gitignore`.
 8. **`main` всегда разворачивается.** Тег `demo-N` на каждый зелёный `task check`.
 
 ## Команды (все — через Taskfile)
 
 ```
-task setup      # venv + зависимости + .env из примера
-task dev        # api + web (+ worker, если EVENT_BUS=rabbitmq)
-task test       # pytest (unit + api + golden)
-task lint       # ruff + oxlint + tsc --noEmit
-task check      # test + lint + сборка фронта   ← приёмка волны
-task demo       # seed S01 + открыть экран смены, OEE 76,00 %
-task migrate    # alembic upgrade head
-task seed       # загрузить data/seed/S01
+task setup          # .env из примера + зависимости (uv, npm ×2)
+task dev            # API :8000 + экран :5173
+task demo           # то же, но сразу к защите
+
+task test           # pytest (113 тестов)              task test-llm   # с живым вызовом модели
+task typecheck      # mypy по ядру и контрактам         task lint       # ruff + oxlint + tsc
+task selfcheck      # сверка с числами кейса           task fmt        # ruff format
+
+task gen            # openapi.json + клиент фронтенда
+task gen-check      # падает, если клиент устарел
+task migrate        # alembic upgrade head             task schema-check # миграции не разошлись
+
+task check          # lint + typecheck + test + selfcheck + gen-check + schema-check + build
+task seed           # загрузить data/seed/S01
+
+task docker-up / docker-down / docker-reset / docker-logs   # docker compose или podman compose
 ```
 
 ## Стиль

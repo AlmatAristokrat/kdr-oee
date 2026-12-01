@@ -321,8 +321,8 @@ sqlite3 oee-2026-11-01.db "PRAGMA integrity_check"   # восстановлен�
 и схема на голове миграций, иначе 503; `GET /api/health` — сводка с полями `db` и `llm_ready` (всегда 200).
 
 **Переход на PostgreSQL.**
-1. Установить драйвер: `pip install "psycopg[binary]"` (в `requirements.txt` он уже есть).
-2. Задать `DATABASE_URL=postgresql+psycopg://user:pass@host:5432/oee` и перезапустить: схему доведёт `AUTO_MIGRATE=true`.
+1. Драйвер уже в зависимостях (`psycopg[binary]` в `pyproject.toml`, ставится `uv sync`).
+2. Задать `DATABASE_URL=postgresql+psycopg://user:pass@host:5432/oee` и перезапустить: схему доведёт `AUTO_MIGRATE=true` (или `task migrate`).
 
 Код менять не нужно: время хранится как `timestamptz`, все запросы — SQLAlchemy 2.0 без диалектных особенностей.
 

@@ -11,13 +11,18 @@ CORS открыт для `http://localhost:5173` (список — `CORS_ORIGINS
 
 ## Запуск бэкенда локально за 3 команды
 
-Нужен Python 3.11+. Команды выполняются из корня репозитория:
+Нужны `uv`, Node 20+ и Task 3.x (или те же шаги руками). Команды — из корня репозитория:
 
 ```bash
-python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
-cp .env.example .env && (cd backend && python -m app.importer data/basic/S01)
-cd backend && uvicorn app.main:app --reload --port 8000
+cp .env.example .env && uv sync
+cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000
 ```
+
+Смена S01 уже в базе: `data/seed/S01` трекается в git и грузится при старте, если БД пустая.
+Через Taskfile: `task setup && task dev`.
+
+Архив участника распаковывается в `data/` (появятся `data/basic/S01` и `data/advanced`) и грузится
+командой `cd backend && python -m app.importer data/basic/S01`.
 
 Проверка: `curl http://localhost:8000/api/health`.
 Без ключа LLM (`LLM_PROVIDER=none`) всё работает: причины остановок определяются правилами, в ответе `ai.source = "rules"`. Если LLM настроен, но недоступен, а заданы `EMBEDDINGS_*`, используется семантический fallback (`ai.source = "embeddings"`).
