@@ -2,7 +2,8 @@
 
 Прототип OEE-системы для термопластавтоматов (кейс KDR&Arida). Прочитай этот файл до правок:
 это контракт между сессиями. План работ — `docs/PLAN.md`, структура — `docs/ARCHITECTURE.md`,
-контракт API — `API.md`.
+контракт API — `API.md`, интеграция — `docs/INTEGRATION.md`, пилот — `docs/PILOT.md`,
+принятые решения — `docs/adr/`.
 
 ## Что это
 
@@ -31,7 +32,7 @@ task setup          # .env из примера + зависимости (uv, npm
 task dev            # API :8000 + экран :5173
 task demo           # то же, но сразу к защите
 
-task test           # pytest (113 тестов)              task test-llm   # с живым вызовом модели
+task test           # pytest (173 passed, 7 skipped)   task test-llm   # с живым вызовом модели
 task typecheck      # mypy по ядру и контрактам         task lint       # ruff + oxlint + tsc
 task selfcheck      # сверка с числами кейса           task fmt        # ruff format
 
