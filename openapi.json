@@ -1186,6 +1186,10 @@
             "title": "Inputs",
             "type": "object"
           },
+          "lost_pieces_downtime": {
+            "title": "Lost Pieces Downtime",
+            "type": "number"
+          },
           "machine_id": {
             "title": "Machine Id",
             "type": "string"
@@ -1368,6 +1372,7 @@
           "rejected",
           "shortfall",
           "theoretical_max",
+          "lost_pieces_downtime",
           "quality_scope",
           "shift_duration_min",
           "break_min",

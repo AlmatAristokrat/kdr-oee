@@ -44,6 +44,7 @@ EXPECTED: dict[str, float] = {
     "good": 1368,
     "shortfall": 132,
     "theoretical_max": 1800,
+    "lost_pieces_downtime": 200,
     "cycles_produced": 1440,
 }
 
@@ -71,6 +72,7 @@ def main() -> int:
         "good": summary.good,
         "shortfall": summary.shortfall,
         "theoretical_max": summary.theoretical_max,
+        "lost_pieces_downtime": summary.lost_pieces_downtime,
         "cycles_produced": summary.cycles_produced,
     }
 

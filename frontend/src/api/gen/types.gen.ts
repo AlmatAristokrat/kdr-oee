@@ -699,6 +699,10 @@ export type ShiftSummary = {
         [key: string]: InputValue;
     };
     /**
+     * Lost Pieces Downtime
+     */
+    lost_pieces_downtime: number;
+    /**
      * Machine Id
      */
     machine_id: string;

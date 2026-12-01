@@ -61,6 +61,8 @@ class OeeResult:
     observed_planned_s: float
     downtime_s: float
     run_s: float
+    # Потери выпуска из-за простоев при идеальном цикле, штуки
+    lost_pieces_downtime: float
     # Выпуск, штуки
     target_good: int
     produced: int | None
@@ -113,6 +115,7 @@ def compute_oee(data: ShiftInput) -> OeeResult:
     run_s = max(0.0, observed_planned_s - downtime_s)
 
     ideal_per_piece = data.ideal_cycle_s / data.active_cavities
+    lost_pieces_downtime = downtime_s / ideal_per_piece if ideal_per_piece > 0 else 0.0
     produced = data.produced
     good = produced - data.rejected if produced is not None and data.rejected is not None else None
     ideal_time_s = ideal_per_piece * produced if produced is not None else None
@@ -133,6 +136,7 @@ def compute_oee(data: ShiftInput) -> OeeResult:
         observed_planned_s=observed_planned_s,
         downtime_s=downtime_s,
         run_s=run_s,
+        lost_pieces_downtime=lost_pieces_downtime,
         target_good=data.target_good,
         produced=produced,
         rejected=data.rejected,
@@ -209,6 +213,8 @@ def explain(r: OeeResult) -> list[str]:
     lines += [
         f"Время работы: {_num(base_min)} − {_num(r.downtime_s / 60)} = {_num(run_min)} мин",
         f"Доступность = {_num(run_min)} / {_num(base_min)} = {_pct(r.availability)}",
+        f"Потери выпуска из-за простоев = {_num(r.downtime_s)} с / {_num(r.ideal_time_per_piece_s)} с/шт"
+        f" = {_num(r.lost_pieces_downtime)} шт",
     ]
     if r.ideal_time_s is not None:
         lines.append(

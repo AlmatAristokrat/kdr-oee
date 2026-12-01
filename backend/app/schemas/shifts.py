@@ -38,6 +38,7 @@ class ShiftSummary(BaseModel):
     rejected: int | None
     shortfall: int | None
     theoretical_max: float
+    lost_pieces_downtime: float
     quality_scope: str | None
 
     shift_duration_min: float
