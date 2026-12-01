@@ -87,6 +87,13 @@ tasks:
     cmds:
       - '{{.PY}} -m app.cli.selfcheck'
 
+  preflight:
+    desc: Проверить готовность стенда к демонстрации (БД, схема, смена, модель, брокер)
+    dir: backend
+    cmds:
+      # аргументы пробрасываются: task preflight -- --probe-llm --json
+      - '{{.PY}} -m app.cli.preflight {{.CLI_ARGS}}'
+
   migrate:
     desc: Применить миграции схемы (Alembic)
     dir: backend
