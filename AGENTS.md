@@ -1,7 +1,7 @@
 # AGENTS.md — KDR OEE
 
 Прототип OEE-системы для термопластавтоматов (кейс KDR&Arida). Прочитай этот файл до правок:
-это контракт между сессиями. План работ — `docs/PLAN.md`, структура — `docs/ARCHITECTURE.md`,
+это контракт между сессиями. Структура — `docs/ARCHITECTURE.md`,
 контракт API — `API.md`, интеграция — `docs/INTEGRATION.md`, пилот — `docs/PILOT.md`,
 принятые решения — `docs/adr/`.
 
