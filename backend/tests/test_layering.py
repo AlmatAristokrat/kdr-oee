@@ -60,3 +60,25 @@ def test_config_depends_on_nothing_in_app() -> None:
     """Настройки — фундамент: их импортируют все, они не импортируют ничего из app."""
     leaked = {name for name in imported_roots(APP / "config.py") if name == "app"}
     assert not leaked, "app/config.py не должен импортировать модули приложения"
+
+
+# Порядок зависимостей внутри пакета импорта: каждый модуль вправе импортировать только предыдущие.
+# Цепочка держит файлы маленькими: 823 строки в одном модуле разъехались ровно потому, что границы
+# были только в комментариях, а не в проверке.
+IMPORTER_CHAIN = ("errors", "results", "parsing", "consistency", "store", "discovery", "cli")
+
+
+def test_importer_package_imports_only_backwards() -> None:
+    order = {name: index for index, name in enumerate(IMPORTER_CHAIN)}
+    for name, index in order.items():
+        tree = ast.parse((APP / "importer" / f"{name}.py").read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            module = getattr(node, "module", None) or ""
+            if not module.startswith("app.importer."):
+                continue
+            target = module.split(".")[2]
+            if target in order:
+                assert order[target] < index, (
+                    f"importer/{name}.py импортирует importer/{target}.py — обратная зависимость; "
+                    f"порядок только такой: {list(IMPORTER_CHAIN)}"
+                )

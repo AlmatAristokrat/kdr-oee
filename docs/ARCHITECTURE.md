@@ -18,19 +18,24 @@ backend/
     dependencies.py         Annotated-зависимости: SessionDep и параметры запросов
     models.py               12 таблиц, SQLAlchemy 2.0, UTCDateTime
     schemas/                Pydantic-контракты по домену:
-      common.py               pct(), общие базовые типы
-      shifts.py stops.py imports.py events.py
+      common.py               pct(), PlantDatetime, ErrorResponse, MessageOut/NoteOut
+      shifts.py stops.py imports.py events.py analytics.py
       __init__.py             реэкспорт — `from app.schemas import ShiftSummary`
     oee.py                  ЧИСТАЯ логика OEE: формулы, объяснение расчёта
     matching.py             ЧИСТАЯ привязка сообщений и заметок к STOP
     queries.py              чтение БД → входы для чистых функций
     stop_service.py         оркестрация остановки: контекст → классификация → карточка → решение
-    importer.py             CSV → БД: валидация, идемпотентный upsert, сверки, поиск наборов
+    importer/               CSV → БД: валидация, идемпотентный upsert, сверки, поиск наборов
+      __init__.py             публичная поверхность + __all__ (внешние импорты не менялись)
+      errors results parsing consistency store discovery cli   — строго одна линия зависимостей
+      __main__.py             python -m app.importer — CLI остался на месте
     events.py               живые события, показатели «на сейчас», WebSocket
-    emulator.py             эмулятор ТПА
+    bus.py                  шина: NullBus в процессе / RabbitMQ (обмены, очереди, DLQ, relay)
+    worker.py               `python -m app.worker` — консьюмер — писать и классифицировать
+    emulator.py             эмулятор ТПА (продюсер событий)
     ai/                     классификация: classifier, fallback_rules, embeddings, prompts, types
     api/                    роутеры по ресурсу: shifts, stops, imports, events, analytics, health
-    cli/                    python -m app.cli.openapi
+    cli/                    `python -m app.cli.{openapi,migrate,selfcheck}`
   migrations/               alembic — единственный способ менять схему
   tests/                    плоско, по назначению в имени файла:
     test_oee_s01.py           числа кейса (76,00 %, 50 мин, 132 шт)
@@ -71,8 +76,8 @@ backend/
 | Alembic для схемы, `create_all` только в тестах | официально для прод-схемы |
 | роутеры по ресурсу в `api/` (плоско, не по доменным пакетам) | официально для такого размера |
 | `schemas/` — пакет по домену вместо одного файла на 337 строк | отступление по размеру, не по вкусу |
-| `python -m app.worker` / `app.cli.*` + `[project.scripts]` | вместо Go-подобного `cmd/*.py` |
-| `pyproject.toml` + `uv.lock`, `.python-version` | современный Python вместо `requirements.txt` с `>=` |
+| `python -m app.worker` / `app.cli.*` | вместо Go-подобного `cmd/*.py`; `[project.scripts]` не нужен — модуль запуска достаточно |
+| `import-linter` не нужен | границы проверяет `tests/test_layering.py`: чистое ядро, поверхность `app.ai`, направление зависимостей внутри `importer/` |
 
 ## 3. Ключевые решения (ADR)
 
