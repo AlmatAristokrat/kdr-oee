@@ -136,7 +136,7 @@ def test_changed_event_is_published_to_classify(client: TestClient, monkeypatch:
         "shift_id": "S01",
         "type": "message",
         "time": "2026-11-01T09:41:00+05:00",
-        "payload": {"record_id": "S01-A0", "message": "Подача гранулята прервана"},
+        "payload": {"record_id": "S01-A0", "message": "Нижний уровень в бункере"},
     }
 
     _handle(payload)

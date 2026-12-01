@@ -20,8 +20,8 @@ from tests.conftest import S01_DIR
 
 TZ = timezone(timedelta(hours=5))
 MACHINE = "TPA-01"
-MESSAGE = "Подача гранулята прервана"
-NOTE = "Биг-бэг привезли с соседнего участка, затем запустились."
+MESSAGE = "Цикл остановлен с панели"
+NOTE = "Гранулу подвезли только к концу остановки."
 
 
 def _event(client: TestClient, kind: str, time: str, payload: dict[str, Any]) -> None:
@@ -98,7 +98,7 @@ def test_stale_verdict_does_not_win_race(client: TestClient, session: Session) -
         stop_record_id=stale.record_id,
         category="ожидание сырья",
         confidence=0.6,
-        explanation="Станок сообщил «Подача гранулята прервана» (S01-A0), заметки мастера нет: причина не ясна.",
+        explanation="Станок сообщил «Цикл остановлен с панели» (S01-A0), заметки мастера нет: причина не ясна.",
         evidence_ids=["S01-A0"],
         needs_clarification=True,
         clarification_question="Заметки мастера по остановке S01-D0 нет. Подтвердите причину: «ожидание сырья»?",
