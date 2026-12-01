@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     plant_timezone: str = "Asia/Almaty"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    # Допуск на расхождение часов контроллера, минуты. Событие состояния с временем раньше
+    # shift.start − допуск или позже shift.end + допуск отклоняется (422): сбитые часы иначе
+    # молча испортили бы смену (дырки в интервалах, простой на годы). См. app/events.py.
+    event_time_tolerance_min: int = 60
+
     llm_provider: Literal["none", "anthropic", "openai", "ollama"] = "none"
     llm_model: str = ""
     llm_timeout_s: float = 20.0

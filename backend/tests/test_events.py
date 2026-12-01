@@ -2,9 +2,11 @@
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from app.config import get_settings
 from app.db import engine, make_engine
 from app.emulator import build_events, prepare, run
 from tests.conftest import S01_DIR
@@ -62,14 +64,20 @@ def test_emulator_replays_s01(client: TestClient) -> None:
     assert card["master_note"]["record_id"] == "S01-N0" and card["machine_message"]["record_id"] == "S01-A0"
 
 
-def test_emulator_after_full_import_resets_facts(client: TestClient) -> None:
+def test_emulator_after_full_import_keeps_decisions(client: TestClient) -> None:
+    """Прогон смены очищает факты, но решение мастера и его автор остаются и снова видны в карточке."""
     client.post("/api/import", json={"path": str(S01_DIR)})
-    client.post("/api/stops/S01-D0/decision", json={"category": "иное"})
+    decided = client.post("/api/stops/S01-D0/decision", json={"category": "иное", "author": "Иванов"})
+    assert decided.status_code == 200, decided.text
 
     live = run(client, S01_DIR, speed=0, verbose=False)  # TestClient — это httpx.Client
     assert live["produced"] == 1440
     stops = client.get("/api/shifts/S01/stops").json()
-    assert [s["decided_by_master"] for s in stops] == [False, False]  # reset очистил прежние решения
+    assert [s["decided_by_master"] for s in stops] == [True, False]  # reset решения не тронул
+    card = client.get("/api/stops/S01-D0").json()
+    assert card["master_decision"]["author"] == "Иванов"
+    assert card["final_category"] == "иное"  # решение мастера главнее вердикта ИИ
+    assert len(card["decision_history"]) == 1  # прогон не задвоил историю
 
 
 def test_websocket_streams_events(client: TestClient) -> None:
@@ -150,6 +158,47 @@ def test_out_of_order_state_conflicts(client: TestClient) -> None:
     assert late.status_code == 409, late.text
     assert "до последней смены состояния" in late.json()["detail"]
     assert [r[0] for r in timeline(client)] == ["S01-R0"]
+
+
+def test_event_outside_shift_is_rejected(client: TestClient) -> None:
+    """Сбитые часы контроллера: событие из чужой даты — 422 с объявленными рамками смены, смена не тронута."""
+    prepare(client, S01_DIR)
+
+    wrong_clock = client.post("/api/events", json=state_event("2027-01-01T00:00:00+05:00", "S01-X0", "RUN"))
+    assert wrong_clock.status_code == 422, wrong_clock.text
+    detail = wrong_clock.json()["detail"]
+    assert "вне смены S01" in detail and "проверьте часы контроллера" in detail
+    assert "2026-11-01T08:00:00+05:00" in detail and "2026-11-01T16:00:00+05:00" in detail
+    assert timeline(client) == []  # ни одного интервала не появилось
+
+    too_early = client.post("/api/events", json=state_event("2026-11-01T06:59:00+05:00", "S01-X1", "RUN"))
+    assert too_early.status_code == 422 and "вне смены S01" in too_early.json()["detail"]
+    assert timeline(client) == []
+
+
+def test_event_within_tolerance_is_applied(client: TestClient) -> None:
+    """Допуск из настроек: 30 минут до начала смены — всё ещё часы контроллера, событие принимается."""
+    prepare(client, S01_DIR)
+
+    slight = client.post("/api/events", json=state_event("2026-11-01T07:30:00+05:00", "S01-X0", "RUN"))
+    assert slight.status_code == 200, slight.text
+    assert [r[0] for r in timeline(client)] == ["S01-X0"]
+
+
+def test_tolerance_comes_from_settings(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Допуск — настройка, а не константа: с нулём даже 30 минут до смены — уже 422."""
+    prepare(client, S01_DIR)
+    monkeypatch.setenv("EVENT_TIME_TOLERANCE_MIN", "0")
+    get_settings.cache_clear()
+    try:
+        early = client.post("/api/events", json=state_event("2026-11-01T07:59:00+05:00", "S01-X0", "RUN"))
+    finally:
+        get_settings.cache_clear()
+
+    assert early.status_code == 422 and "вне смены S01" in early.json()["detail"]
+    # Ровно граница смены — уже в смене
+    start = client.post("/api/events", json=state_event("2026-11-01T08:00:00+05:00", "S01-R0", "RUN"))
+    assert start.status_code == 200, start.text
 
 
 def test_sqlite_pragmas_for_concurrent_writers(tmp_path: Path) -> None:

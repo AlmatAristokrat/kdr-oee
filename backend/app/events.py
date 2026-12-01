@@ -12,7 +12,7 @@
 import asyncio
 import logging
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import WebSocket
@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import models
+from app.config import get_settings, to_plant_time
 from app.queries import ConflictError, get_shift, load_states, to_spans
 
 log = logging.getLogger(__name__)
@@ -100,6 +101,23 @@ def _out_of_order(record_id: str, event: EventIn, current: models.StateInterval)
     )
 
 
+def _check_event_time(shift: models.Shift, event: EventIn) -> None:
+    """Время события должно лежать в своей смене — с допуском на расхождение часов контроллера.
+
+    Часы шлюза на площадке уходят вперёд или назад незаметно для всех: событие из чужой даты
+    молча испортило бы смену (простой на годы, дырки в интервалах, OEE на нуле). Поэтому такое
+    событие — невалидный payload (422), а не тихо применённое изменение.
+    """
+    tolerance = timedelta(minutes=get_settings().event_time_tolerance_min)
+    if event.time < shift.start - tolerance or event.time > shift.end + tolerance:
+        # Рамки — в часовом поясе завода: мастер сверяет их с часами на пульте, а не с UTC
+        raise EventError(
+            f"Событие {event.time.isoformat()} вне смены {shift.shift_id} "
+            f"({to_plant_time(shift.start).isoformat()}…{to_plant_time(shift.end).isoformat()}): "
+            "проверьте часы контроллера"
+        )
+
+
 def _apply_state(session: Session, shift: models.Shift, event: EventIn) -> bool:
     """Возвращает True, если закрылась остановка STOP (её можно классифицировать).
 
@@ -109,6 +127,7 @@ def _apply_state(session: Session, shift: models.Shift, event: EventIn) -> bool:
     времени до последней смены состояния, отклоняется как конфликт (409), а не как невалидный payload (422).
     Конец интервала в сравнении не участвует: закрытый позже интервал остаётся повтором того же события.
     """
+    _check_event_time(shift, event)  # рамки смены: событие с чужих часов до записи не доходит (422)
     p = _payload(StatePayload, event)
     record_id = p.record_id or f"{shift.shift_id}-EV-{int(event.time.timestamp())}"
     existing = session.get(models.StateInterval, record_id)

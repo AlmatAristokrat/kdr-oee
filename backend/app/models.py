@@ -158,6 +158,8 @@ class MasterNote(Base):
     start: Mapped[datetime] = mapped_column(UTCDateTime)
     end: Mapped[datetime] = mapped_column(UTCDateTime)
     text: Mapped[str] = mapped_column(Text)
+    # Когда заметку записали: при равном перекрытии доказательством становится более поздняя заметка
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
 
     __table_args__ = (
         _shift_fk(),
@@ -220,12 +222,17 @@ class StopClassification(Base):
 
 
 class MasterDecision(Base):
-    """Решение мастера по категории. История хранится целиком, актуальное — последнее."""
+    """Решение мастера по категории. История хранится целиком, актуальное — последнее.
+
+    `stop_record_id` намеренно без внешнего ключа: решение — человеческий факт, а не производная
+    журнала телеметрии. Сброс смены и прогон эмулятора удаляют интервалы и пересоздают их с теми же
+    `record_id`, и решение привязывается к остановке снова, вместо того чтобы исчезнуть.
+    """
 
     __tablename__ = "master_decisions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    stop_record_id: Mapped[str] = mapped_column(String(64), ForeignKey("state_intervals.record_id", ondelete="CASCADE"))
+    stop_record_id: Mapped[str] = mapped_column(String(64))
     category: Mapped[str] = mapped_column(String(32))
     comment: Mapped[str | None] = mapped_column(Text)
     author: Mapped[str] = mapped_column(String(128), default="мастер")

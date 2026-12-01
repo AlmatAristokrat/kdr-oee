@@ -57,6 +57,7 @@ class Note:
     record_id: str
     start: datetime
     end: datetime
+    created_at: datetime | None = None
 
 
 # --- Расчёт -------------------------------------------------------------------------------------
@@ -143,6 +144,22 @@ def test_note_goes_to_stop_with_largest_overlap() -> None:
     ev = match_stops([d1, d2], [], [Note("N", t("09:05"), t("09:30"))])
     assert ev["D1"].note is None
     assert ev["D2"].note.note.record_id == "N"
+
+
+def test_note_tie_break_uses_created_at() -> None:
+    """При равном перекрытии главнее записанная позже — порядок на входе роли не играет."""
+    stop = StateSpan("D", "STOP", t("09:40"), t("10:10"))
+    early = Note("N-early", t("09:40"), t("10:10"), created_at=t("10:20"))
+    late = Note("N-late", t("09:40"), t("10:10"), created_at=t("11:00"))
+    assert match_stops([stop], [], [late, early])["D"].note.note.record_id == "N-late"
+    assert match_stops([stop], [], [early, late])["D"].note.note.record_id == "N-late"
+
+    # Равное время записи (импорт CSV) — запасное упорядочение по началу интервала:
+    # у обеих заметок перекрытие 20 мин, но вторая начинается позже
+    same_at = t("10:20")
+    first = Note("N-start-early", t("09:40"), t("10:00"), created_at=same_at)
+    second = Note("N-start-late", t("09:50"), t("10:10"), created_at=same_at)
+    assert match_stops([stop], [], [second, first])["D"].note.note.record_id == "N-start-late"
 
 
 # --- Решение мастера не меняет downtime и OEE ---------------------------------------------------

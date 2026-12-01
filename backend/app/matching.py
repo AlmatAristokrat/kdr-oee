@@ -4,7 +4,8 @@
 - сообщение относится к остановке, если его time попадает в [start, end) STOP того же станка и смены;
 - заметка привязывается по пересечению интервалов. Заметка объясняет одно событие, поэтому
   каждая заметка уходит к той остановке, с которой пересекается сильнее всего; если у остановки
-  несколько заметок — берётся заметка с наибольшим пересечением.
+  несколько заметок — берётся заметка с наибольшим пересечением, а при равном пересечении —
+  записанная позже (мастер уточнил запись).
 - длительность остановки — строго по границам STOP, заметка на неё не влияет.
 """
 
@@ -62,6 +63,24 @@ def contains(interval: Interval, moment: datetime) -> bool:
     return interval.start <= moment < _end(interval)
 
 
+def _recorded_at(note: Interval) -> datetime:
+    """Когда заметка записана; если отметки нет (чистые интервалы в тестах) — её начало."""
+    created_at = getattr(note, "created_at", None)
+    return created_at if created_at is not None else note.start
+
+
+def _later_note(candidate: Interval, current: Interval) -> bool:
+    """Позже записанная заметка главнее: мастер уточнил запись, и доводом стала именно она.
+
+    `start` остаётся запасным упорядочением только при равном `created_at` — у интервалов без отметки
+    записи (чистые входы `matching`) и у заметок, загруженных одним импортом с одним временем записи.
+    """
+    candidate_at, current_at = _recorded_at(candidate), _recorded_at(current)
+    if candidate_at != current_at:
+        return candidate_at > current_at
+    return candidate.start > current.start
+
+
 def match_stops(
     stops: Sequence[Interval],
     messages: Iterable[TimedRecord],
@@ -85,7 +104,13 @@ def match_stops(
         if best_stop is None:
             continue
         current = evidence[best_stop.record_id].note
-        if current is None or best_overlap > current.overlap_s:
+        # Ничья по перекрытию — берём заметку, записанную позже: мастер уточнил запись, и доказательством
+        # должна стать именно уточнённая, а не первая из журнала.
+        if (
+            current is None
+            or best_overlap > current.overlap_s
+            or (best_overlap == current.overlap_s and _later_note(note, current.note))
+        ):
             evidence[best_stop.record_id].note = NoteMatch(note=note, overlap_s=best_overlap)
 
     return evidence
