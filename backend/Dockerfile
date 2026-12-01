@@ -5,11 +5,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 # uv — тот же инструмент, что и локально: версии зависимостей берутся из uv.lock,
-# а не из requirements.txt, поэтому образ и рабочая машина не расходятся.
+# поэтому образ и рабочая машина не расходятся.
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
 
 # Процесс не работает от root.
-RUN useradd --create-home --uid 10001 app && chown -R app:app /app
+RUN useradd --create-home --uid 10001 app && mkdir -p /app && chown -R app:app /app
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
