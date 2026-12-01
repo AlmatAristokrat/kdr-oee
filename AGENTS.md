@@ -32,7 +32,8 @@ task setup          # .env из примера + зависимости (uv, npm
 task dev            # API :8000 + экран :5173
 task demo           # то же, но сразу к защите
 
-task test           # pytest (173 passed, 7 skipped)   task test-llm   # с живым вызовом модели
+task test           # pytest (отдельная тестовая БД)   task test-llm   # с живым вызовом модели
+task test-web       # тесты фронтенда (vitest)          task db-up      # PostgreSQL из compose
 task typecheck      # mypy по ядру и контрактам         task lint       # ruff + oxlint + tsc
 task selfcheck      # сверка с числами кейса           task fmt        # ruff format
 
@@ -40,7 +41,7 @@ task gen            # openapi.json + клиент фронтенда
 task gen-check      # падает, если клиент устарел
 task migrate        # alembic upgrade head             task schema-check # миграции не разошлись
 
-task check          # lint + typecheck + test + selfcheck + gen-check + schema-check + build
+task check          # lint + typecheck + test + test-web + selfcheck + gen-check + schema-check + build
 task seed           # загрузить data/seed/S01
 
 task docker-up / docker-down / docker-reset / docker-logs   # docker compose или podman compose

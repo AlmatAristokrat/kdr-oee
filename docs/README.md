@@ -13,7 +13,7 @@
 
 | № | Решение |
 |---|---|
-| [0001](adr/0001-sqlite-to-postgres.md) | выбор СУБД |
+| [0001](adr/0001-sqlite-to-postgres.md) | одна СУБД — PostgreSQL |
 | [0002](adr/0002-no-signal.md) | время без связи вычитается из планового |
 | [0003](adr/0003-classification-cache.md) | кеш классификаций адресуется содержимым |
 | [0004](adr/0004-event-bus.md) | обработка событий в процессе или через RabbitMQ |

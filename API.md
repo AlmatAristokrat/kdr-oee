@@ -15,6 +15,7 @@ CORS открыт для `http://localhost:5173` (список — `CORS_ORIGINS
 
 ```bash
 cp .env.example .env && uv sync
+podman compose up -d postgres          # или свой PostgreSQL в DATABASE_URL
 cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
