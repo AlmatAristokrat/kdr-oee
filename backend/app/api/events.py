@@ -137,13 +137,19 @@ def simulation_status() -> dict:
     "/shifts/{shift_id}/reset",
     operation_id="resetShift",
     summary="Очистить факты смены (перед прогоном эмулятора)",
-    description="Удаляет states, cycles, messages, notes, quality, классификации и решения мастера. "
-    "Сменное задание и перерывы остаются.",
+    description="Удаляет states, cycles, messages, notes, quality и кеш классификаций. Сменное задание, "
+    "перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и решения "
+    "привязываются к остановкам снова.",
     response_model=ResetResponse,
     responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
     dependencies=[Depends(require_api_key)],
 )
 def reset_shift(session: SessionDep, shift_id: str, machine_id: str | None = Query(default=None)) -> ResetResponse:
+    """Очистить факты смены: states, cycles, messages, notes, quality и кеш классификаций.
+
+    Решения мастера не удаляются. Это человеческий факт, а не производная журнала: прогон смены
+    пересоздаёт те же `record_id`, поэтому решение и его автор снова видны в карточке остановки.
+    """
     shift = get_shift(session, shift_id, machine_id)
     deleted: dict[str, int] = {}
     stop_ids = list(
@@ -153,11 +159,10 @@ def reset_shift(session: SessionDep, shift_id: str, machine_id: str | None = Que
             )
         )
     )
-    for name, model in (
-        ("stop_classifications", models.StopClassification),
-        ("master_decisions", models.MasterDecision),
-    ):
-        deleted[name] = session.execute(delete(model).where(model.stop_record_id.in_(stop_ids))).rowcount
+    # Кеш классификаций умирает вместе с фактами: он выведен из них и адресован по input_hash (ADR 0003)
+    deleted["stop_classifications"] = session.execute(
+        delete(models.StopClassification).where(models.StopClassification.stop_record_id.in_(stop_ids))
+    ).rowcount
     for name, model in (
         ("states", models.StateInterval),
         ("cycles", models.Cycle),
