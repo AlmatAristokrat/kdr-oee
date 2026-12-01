@@ -265,6 +265,7 @@ function App() {
                   summary={data.summary}
                   live={live}
                   stops={data.stops}
+                  slowCycles={data.slowCycles}
                   reasonVersion={reasonVersion}
                 />
               </div>

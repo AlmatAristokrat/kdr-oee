@@ -1,16 +1,17 @@
-import { CATEGORIES, type LiveMetrics, type ShiftSummary, type StopListItem } from '../api'
+import { CATEGORIES, type LiveMetrics, type ShiftSummary, type SlowCycles, type StopListItem } from '../api'
 import { CATEGORY_COLORS, categoryLabel } from '../categories'
-import { fmtNum, fmtPct, plural } from '../format'
+import { fmtInt, fmtNum, fmtPct, plural } from '../format'
 import { IconInfo, IconSparkles } from './icons'
 
 type Props = {
   summary: ShiftSummary
   live: LiveMetrics | null
   stops: StopListItem[]
+  slowCycles: SlowCycles | null
   reasonVersion: number
 }
 
-export function ReasonsPanel({ summary, live, stops, reasonVersion }: Props) {
+export function ReasonsPanel({ summary, live, stops, slowCycles, reasonVersion }: Props) {
   const total = live?.downtime_min ?? summary.downtime_min
   const unclassified = summary.unclassified_min
   const openMinutes = live ? Math.max(0, live.downtime_min - summary.downtime_min) : 0
@@ -50,6 +51,27 @@ export function ReasonsPanel({ summary, live, stops, reasonVersion }: Props) {
   const classifiedCount = stops.filter((stop) => stop.ai_category !== null).length
   const decidedCount = stops.filter((stop) => stop.decided_by_master).length
   const pendingCount = stops.length - decidedCount
+
+  // Куда ушли изделия: теоретический максимум = годные + брак + потери простоя + потери на циклах.
+  // Именно так формулирует кейс: «минута простоя = 4 несделанных изделия».
+  const slowLost = slowCycles?.lost_pieces_equiv ?? 0
+  const losses = [
+    {
+      key: 'good',
+      label: 'Годные',
+      pieces: summary.good ?? 0,
+      color: 'var(--run)',
+    },
+    { key: 'rejected', label: 'Брак', pieces: summary.rejected ?? 0, color: 'var(--stop)' },
+    {
+      key: 'downtime',
+      label: 'Потери простоя',
+      pieces: summary.lost_pieces_downtime,
+      color: 'var(--warn)',
+    },
+    { key: 'slow', label: 'Медленные циклы', pieces: slowLost, color: 'var(--steel)' },
+  ]
+  const lossesTotal = losses.reduce((sum, item) => sum + item.pieces, 0)
 
   return (
     <section className="panel reasons-panel">
@@ -126,6 +148,59 @@ export function ReasonsPanel({ summary, live, stops, reasonVersion }: Props) {
           )
         })}
       </div>
+
+      {lossesTotal > 0 && (
+        <div className="losses-block">
+          <div className="losses-head">
+            <span className="field-label">Куда ушли изделия</span>
+            <span className="losses-total">
+              {fmtInt(Math.round(lossesTotal))} шт — теоретический максимум
+            </span>
+          </div>
+
+          <div className="reason-stack" aria-hidden="true">
+            {losses.map((item) =>
+              item.pieces > 0 ? (
+                <span
+                  key={item.key}
+                  className="reason-segment"
+                  style={{
+                    width: `${(item.pieces / lossesTotal) * 100}%`,
+                    background: item.color,
+                  }}
+                  title={`${item.label}: ${fmtInt(Math.round(item.pieces))} шт`}
+                />
+              ) : null,
+            )}
+          </div>
+
+          <div className="reason-list">
+            {losses.map((item) => (
+              <div className={`reason-row ${item.pieces === 0 ? 'is-empty' : ''}`} key={item.key}>
+                <span className="reason-dot" style={{ background: item.color }} />
+                <span className="reason-name">{item.label}</span>
+                <span className="reason-minutes">
+                  {fmtInt(Math.round(item.pieces))}
+                  <small>шт</small>
+                </span>
+                <span className="reason-share">
+                  {fmtPct((item.pieces / lossesTotal) * 100)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="panel-note">
+            <IconInfo size={14} />
+            <span>
+              План {fmtInt(summary.target_good)} → факт {fmtInt(summary.good ?? 0)} → недовыпуск{' '}
+              <strong>{fmtInt(summary.shortfall ?? 0)} шт</strong>. Потери простоя считаются по
+              идеальному циклу: {fmtNum(summary.inputs.ideal_time_per_piece_s.value, 0)} с на
+              изделие.
+            </span>
+          </div>
+        </div>
+      )}
 
       {stops.length > 0 && (
         <div className="reasons-ai">

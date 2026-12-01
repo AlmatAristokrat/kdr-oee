@@ -204,6 +204,20 @@ export function OeePanel({ summary, live, slowCycles }: PanelProps) {
       <div className="oee-content">
         <div className="oee-gauge-column">
           <Gauge value={summary.oee_pct} plannedMin={summary.observed_planned_min} />
+          {summary.oee_pct !== null && (
+            <p className="gauge-benchmark">
+              <span>
+                Эквивалент полезной работы:{' '}
+                <strong>
+                  {fmtInt(Math.round((summary.oee_pct / 100) * summary.observed_planned_min))}
+                </strong>{' '}
+                из {fmtInt(Math.round(summary.observed_planned_min))} мин
+              </span>
+              <span className="gauge-benchmark-scale">
+                Ориентиры: типичный завод ≈ 60 % · мировой класс 85 %
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="oee-components">
