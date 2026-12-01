@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ClassifyStopData, ClassifyStopErrors, ClassifyStopResponses, DecideStopData, DecideStopErrors, DecideStopResponses, GetHealthData, GetHealthResponses, GetLiveData, GetLiveResponses, GetMachineAnalyticsData, GetMachineAnalyticsResponses, GetReadyData, GetReadyErrors, GetReadyResponses, GetShiftSummaryData, GetShiftSummaryErrors, GetShiftSummaryResponses, GetShiftTimelineData, GetShiftTimelineErrors, GetShiftTimelineResponses, GetSimulationStatusData, GetSimulationStatusResponses, GetSlowCyclesData, GetSlowCyclesErrors, GetSlowCyclesResponses, GetStopData, GetStopErrors, GetStopResponses, ImportDataData, ImportDataErrors, ImportDataResponses, ListImportSourcesData, ListImportSourcesResponses, ListShiftsData, ListShiftsErrors, ListShiftsResponses, ListShiftStopsData, ListShiftStopsErrors, ListShiftStopsResponses, PostEventData, PostEventErrors, PostEventResponses, ResetShiftData, ResetShiftErrors, ResetShiftResponses, StartSimulationData, StartSimulationErrors, StartSimulationResponses } from './types.gen';
+import type { AddStopNoteData, AddStopNoteErrors, AddStopNoteResponses, ClassifyStopData, ClassifyStopErrors, ClassifyStopResponses, DecideStopData, DecideStopErrors, DecideStopResponses, GetHealthData, GetHealthResponses, GetLiveData, GetLiveResponses, GetMachineAnalyticsData, GetMachineAnalyticsErrors, GetMachineAnalyticsResponses, GetReadyData, GetReadyErrors, GetReadyResponses, GetShiftSummaryData, GetShiftSummaryErrors, GetShiftSummaryResponses, GetShiftTimelineData, GetShiftTimelineErrors, GetShiftTimelineResponses, GetSimulationStatusData, GetSimulationStatusResponses, GetSlowCyclesData, GetSlowCyclesErrors, GetSlowCyclesResponses, GetStopData, GetStopErrors, GetStopResponses, ImportDataData, ImportDataErrors, ImportDataResponses, ListImportSourcesData, ListImportSourcesResponses, ListShiftsData, ListShiftsErrors, ListShiftsResponses, ListShiftStopsData, ListShiftStopsErrors, ListShiftStopsResponses, PostEventData, PostEventErrors, PostEventResponses, ResetShiftData, ResetShiftErrors, ResetShiftResponses, StartSimulationData, StartSimulationErrors, StartSimulationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -20,8 +20,10 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 
 /**
  * Сравнение OEE по станкам и сменам
+ *
+ * Смены фильтруются по станку и периоду (по `start`), список смен каждого станка отдаётся страницей `limit`/`offset` (новые сверху). Сводка считается только по возвращённой странице: сколько смен всего подходит под фильтры — в `total_shifts`, сколько посчитано — в `returned_shifts`, признак усечения списка — `truncated`.
  */
-export const getMachineAnalytics = <ThrowOnError extends boolean = false>(options?: Options<GetMachineAnalyticsData, ThrowOnError>): RequestResult<GetMachineAnalyticsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetMachineAnalyticsResponses, unknown, ThrowOnError>({ url: '/api/analytics/machines', ...options });
+export const getMachineAnalytics = <ThrowOnError extends boolean = false>(options?: Options<GetMachineAnalyticsData, ThrowOnError>): RequestResult<GetMachineAnalyticsResponses, GetMachineAnalyticsErrors, ThrowOnError> => (options?.client ?? client).get<GetMachineAnalyticsResponses, GetMachineAnalyticsErrors, ThrowOnError>({ url: '/api/analytics/machines', ...options });
 
 /**
  * Принять событие от эмулятора / системы сбора данных
@@ -87,7 +89,7 @@ export const listShifts = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Очистить факты смены (перед прогоном эмулятора)
  *
- * Удаляет states, cycles, messages, notes, quality, классификации и решения мастера. Сменное задание и перерывы остаются.
+ * Удаляет states, cycles, messages, notes, quality и кеш классификаций. Сменное задание, перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и решения привязываются к остановкам снова.
  */
 export const resetShift = <ThrowOnError extends boolean = false>(options: Options<ResetShiftData, ThrowOnError>): RequestResult<ResetShiftResponses, ResetShiftErrors, ThrowOnError> => (options.client ?? client).post<ResetShiftResponses, ResetShiftErrors, ThrowOnError>({ url: '/api/shifts/{shift_id}/reset', ...options });
 
@@ -144,6 +146,20 @@ export const classifyStop = <ThrowOnError extends boolean = false>(options: Opti
  */
 export const decideStop = <ThrowOnError extends boolean = false>(options: Options<DecideStopData, ThrowOnError>): RequestResult<DecideStopResponses, DecideStopErrors, ThrowOnError> => (options.client ?? client).post<DecideStopResponses, DecideStopErrors, ThrowOnError>({
     url: '/api/stops/{record_id}/decision',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Добавить заметку мастера к остановке
+ *
+ * Мастер пишет объяснение на экране — оно ложится в ту же таблицу, что и импортированные заметки, и становится доказательством для ИИ. Заметка покрывает интервал остановки, поэтому переклассификация идёт без force: меняется input_hash. Возвращается свежая карточка.
+ */
+export const addStopNote = <ThrowOnError extends boolean = false>(options: Options<AddStopNoteData, ThrowOnError>): RequestResult<AddStopNoteResponses, AddStopNoteErrors, ThrowOnError> => (options.client ?? client).post<AddStopNoteResponses, AddStopNoteErrors, ThrowOnError>({
+    url: '/api/stops/{record_id}/note',
     ...options,
     headers: {
         'Content-Type': 'application/json',

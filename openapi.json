@@ -567,6 +567,7 @@
         "type": "object"
       },
       "MachineAnalytics": {
+        "description": "Сравнение OEE по одному станку.\n\nВсе средние (`avg_*`), суммы (`total_*`), `minutes_by_reason`, `products` и `incomplete_shifts`\nсчитаются по возвращённой странице смен, а не по всей истории — это средние по странице,\nа не по всей истории станка. Границы честные: `total_shifts` — сколько смен подходит под\nфильтры, `returned_shifts` — сколько из них посчитано и лежит в `shifts` (не больше `limit`),\n`truncated` — в ответе не весь набор смен (сработали `limit`/`offset`).\n\n`shifts_count` оставлен для совместимости и равен `returned_shifts`.",
         "properties": {
           "avg_availability": {
             "anyOf": [
@@ -648,6 +649,10 @@
             "title": "Products",
             "type": "array"
           },
+          "returned_shifts": {
+            "title": "Returned Shifts",
+            "type": "integer"
+          },
           "shifts": {
             "items": {
               "$ref": "#/components/schemas/MachineShiftItem"
@@ -667,6 +672,10 @@
             "title": "Total Good",
             "type": "integer"
           },
+          "total_shifts": {
+            "title": "Total Shifts",
+            "type": "integer"
+          },
           "total_shortfall": {
             "title": "Total Shortfall",
             "type": "integer"
@@ -674,12 +683,19 @@
           "total_target_good": {
             "title": "Total Target Good",
             "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
           "machine_id",
           "products",
           "shifts_count",
+          "total_shifts",
+          "returned_shifts",
+          "truncated",
           "avg_oee",
           "avg_availability",
           "avg_performance",
@@ -697,6 +713,7 @@
         "type": "object"
       },
       "MachineShiftItem": {
+        "description": "Смена в списке станка (элемент страницы, а не всей истории).",
         "properties": {
           "availability": {
             "anyOf": [
@@ -949,6 +966,29 @@
           "text"
         ],
         "title": "NoteOut",
+        "type": "object"
+      },
+      "NoteRequest": {
+        "description": "Заметка мастера, написанная прямо на экране остановки — замена бумажному журналу.",
+        "properties": {
+          "author": {
+            "default": "мастер",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Author",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "NoteRequest",
         "type": "object"
       },
       "ResetResponse": {
@@ -1938,7 +1978,93 @@
   "paths": {
     "/api/analytics/machines": {
       "get": {
+        "description": "Смены фильтруются по станку и периоду (по `start`), список смен каждого станка отдаётся страницей `limit`/`offset` (новые сверху). Сводка считается только по возвращённой странице: сколько смен всего подходит под фильтры — в `total_shifts`, сколько посчитано — в `returned_shifts`, признак усечения списка — `truncated`.",
         "operationId": "getMachineAnalytics",
+        "parameters": [
+          {
+            "description": "Фильтр по станку",
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Фильтр по станку",
+              "title": "Machine Id"
+            }
+          },
+          {
+            "description": "Начало периода включительно по времени начала смены (ISO дата или дата-время)",
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Начало периода включительно по времени начала смены (ISO дата или дата-время)",
+              "title": "Date From"
+            }
+          },
+          {
+            "description": "Конец периода включительно по времени начала смены (ISO дата или дата-время)",
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Конец периода включительно по времени начала смены (ISO дата или дата-время)",
+              "title": "Date To"
+            }
+          },
+          {
+            "description": "Смен на станок в ответе (1..200)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Смен на станок в ответе (1..200)",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Сдвиг страницы смен внутри каждого станка",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Сдвиг страницы смен внутри каждого станка",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1953,6 +2079,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Сравнение OEE по станкам и сменам",
@@ -2362,7 +2498,7 @@
     },
     "/api/shifts/{shift_id}/reset": {
       "post": {
-        "description": "Удаляет states, cycles, messages, notes, quality, классификации и решения мастера. Сменное задание и перерывы остаются.",
+        "description": "Удаляет states, cycles, messages, notes, quality и кеш классификаций. Сменное задание, перерывы и решения мастера остаются: прогон пересоздаёт те же record_id, и решения привязываются к остановкам снова.",
         "operationId": "resetShift",
         "parameters": [
           {
@@ -3132,6 +3268,105 @@
           }
         },
         "summary": "Решение мастера по категории",
+        "tags": [
+          "остановки"
+        ]
+      }
+    },
+    "/api/stops/{record_id}/note": {
+      "post": {
+        "description": "Мастер пишет объяснение на экране — оно ложится в ту же таблицу, что и импортированные заметки, и становится доказательством для ИИ. Заметка покрывает интервал остановки, поэтому переклассификация идёт без force: меняется input_hash. Возвращается свежая карточка.",
+        "operationId": "addStopNote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Добавить заметку мастера к остановке",
         "tags": [
           "остановки"
         ]

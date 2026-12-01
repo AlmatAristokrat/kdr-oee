@@ -46,13 +46,22 @@ export type SocketMessage =
   | { type: 'event'; event: LiveEvent; live: LiveMetrics }
 
 const envBase = import.meta.env.VITE_API_URL as string | undefined
+const envApiKey = import.meta.env.VITE_API_KEY as string | undefined
 const fallbackBase = `${window.location.protocol}//${window.location.hostname}:8000`
 
 // Пустая строка — тот же origin (nginx проксирует /api и /ws), undefined — локальная разработка.
 export const API_BASE =
   envBase !== undefined ? envBase.replace(/\/$/, '') : fallbackBase
 
-client.setConfig({ baseUrl: API_BASE })
+/** Адрес для подсказки об ошибке связи: пустой `API_BASE` — это origin самого экрана (nginx). */
+export const API_LABEL = API_BASE || window.location.origin
+
+// Заголовок с ключом уходит во все запросы, только если ключ задан при сборке.
+// Пустое значение — защита на бэкенде выключена (демо, тесты, жюри) и заголовка нет вовсе.
+client.setConfig({
+  baseUrl: API_BASE,
+  ...(envApiKey ? { headers: { 'X-API-Key': envApiKey } } : {}),
+})
 
 export class ApiError extends Error {
   status: number
@@ -76,7 +85,10 @@ async function unwrap<T>(pending: Promise<Result<T>>): Promise<T> {
   try {
     result = await pending
   } catch {
-    throw new ApiError('Нет связи с сервером OEE. Проверьте, что бэкенд запущен.', 0)
+    throw new ApiError(
+      `Нет связи с сервером OEE (${API_LABEL}). Проверьте, что бэкенд запущен.`,
+      0,
+    )
   }
   if (result.error !== undefined) {
     const detail = (result.error as { detail?: string } | undefined)?.detail
@@ -127,15 +139,39 @@ export const fetchSimulationStatus = () => unwrap(sdk.getSimulationStatus())
 export const classifyStop = (recordId: string, force = true) =>
   unwrap(sdk.classifyStop({ path: { record_id: recordId }, query: { force } }))
 
+/** Метка автора, если мастер не ввёл имя: сервер пишет её в историю решений и заметок. */
+export const DEFAULT_AUTHOR = 'мастер'
+
+/** Ключ localStorage, где экран запоминает имя мастера между открытиями карточки. */
+export const AUTHOR_STORAGE_KEY = 'kdr-oee:author'
+
+/** Пустая строка и пробелы — не имя: отправляем метку по умолчанию. */
+export const normalizeAuthor = (author?: string): string =>
+  author?.trim() || DEFAULT_AUTHOR
+
 export const saveDecision = (
   recordId: string,
   category: StopCategory,
   comment?: string,
+  author?: string,
 ) =>
   unwrap(
     sdk.decideStop({
       path: { record_id: recordId },
-      body: { category, comment: comment?.trim() || undefined, author: 'мастер' },
+      body: {
+        category,
+        comment: comment?.trim() || undefined,
+        author: normalizeAuthor(author),
+      },
+    }),
+  )
+
+/** Заметка мастера с экрана: сервер сам привязывает её к интервалу STOP и пересчитывает ИИ. */
+export const saveStopNote = (recordId: string, text: string, author?: string) =>
+  unwrap(
+    sdk.addStopNote({
+      path: { record_id: recordId },
+      body: { text: text.trim(), author: normalizeAuthor(author) },
     }),
   )
 

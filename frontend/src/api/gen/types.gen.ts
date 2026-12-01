@@ -330,6 +330,16 @@ export type LiveMetrics = {
 
 /**
  * MachineAnalytics
+ *
+ * Сравнение OEE по одному станку.
+ *
+ * Все средние (`avg_*`), суммы (`total_*`), `minutes_by_reason`, `products` и `incomplete_shifts`
+ * считаются по возвращённой странице смен, а не по всей истории — это средние по странице,
+ * а не по всей истории станка. Границы честные: `total_shifts` — сколько смен подходит под
+ * фильтры, `returned_shifts` — сколько из них посчитано и лежит в `shifts` (не больше `limit`),
+ * `truncated` — в ответе не весь набор смен (сработали `limit`/`offset`).
+ *
+ * `shifts_count` оставлен для совместимости и равен `returned_shifts`.
  */
 export type MachineAnalytics = {
     /**
@@ -371,6 +381,10 @@ export type MachineAnalytics = {
      */
     products: Array<string>;
     /**
+     * Returned Shifts
+     */
+    returned_shifts: number;
+    /**
      * Shifts
      */
     shifts: Array<MachineShiftItem>;
@@ -387,6 +401,10 @@ export type MachineAnalytics = {
      */
     total_good: number;
     /**
+     * Total Shifts
+     */
+    total_shifts: number;
+    /**
      * Total Shortfall
      */
     total_shortfall: number;
@@ -394,10 +412,16 @@ export type MachineAnalytics = {
      * Total Target Good
      */
     total_target_good: number;
+    /**
+     * Truncated
+     */
+    truncated: boolean;
 };
 
 /**
  * MachineShiftItem
+ *
+ * Смена в списке станка (элемент страницы, а не всей истории).
  */
 export type MachineShiftItem = {
     /**
@@ -546,6 +570,22 @@ export type NoteOut = {
      * Start
      */
     start: string;
+    /**
+     * Text
+     */
+    text: string;
+};
+
+/**
+ * NoteRequest
+ *
+ * Заметка мастера, написанная прямо на экране остановки — замена бумажному журналу.
+ */
+export type NoteRequest = {
+    /**
+     * Author
+     */
+    author?: string;
     /**
      * Text
      */
@@ -1109,9 +1149,49 @@ export type ValidationError = {
 export type GetMachineAnalyticsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Machine Id
+         *
+         * Фильтр по станку
+         */
+        machine_id?: string | null;
+        /**
+         * Date From
+         *
+         * Начало периода включительно по времени начала смены (ISO дата или дата-время)
+         */
+        date_from?: string | null;
+        /**
+         * Date To
+         *
+         * Конец периода включительно по времени начала смены (ISO дата или дата-время)
+         */
+        date_to?: string | null;
+        /**
+         * Limit
+         *
+         * Смен на станок в ответе (1..200)
+         */
+        limit?: number;
+        /**
+         * Offset
+         *
+         * Сдвиг страницы смен внутри каждого станка
+         */
+        offset?: number;
+    };
     url: '/api/analytics/machines';
 };
+
+export type GetMachineAnalyticsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetMachineAnalyticsError = GetMachineAnalyticsErrors[keyof GetMachineAnalyticsErrors];
 
 export type GetMachineAnalyticsResponses = {
     /**
@@ -1789,3 +1869,51 @@ export type DecideStopResponses = {
 };
 
 export type DecideStopResponse = DecideStopResponses[keyof DecideStopResponses];
+
+export type AddStopNoteData = {
+    body: NoteRequest;
+    headers?: {
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+    };
+    path: {
+        /**
+         * Record Id
+         */
+        record_id: string;
+    };
+    query?: never;
+    url: '/api/stops/{record_id}/note';
+};
+
+export type AddStopNoteErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Conflict
+     */
+    409: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+};
+
+export type AddStopNoteError = AddStopNoteErrors[keyof AddStopNoteErrors];
+
+export type AddStopNoteResponses = {
+    /**
+     * Successful Response
+     */
+    200: StopCard;
+};
+
+export type AddStopNoteResponse = AddStopNoteResponses[keyof AddStopNoteResponses];

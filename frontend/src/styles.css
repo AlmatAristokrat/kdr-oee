@@ -522,11 +522,12 @@ a:focus:not(:focus-visible),
 }
 
 .kpi-foot {
-  overflow: hidden;
+  /* Подпись может не влезть в 1/8 ширины экрана: переносим на вторую строку,
+     а не обрезаем многоточием — иначе «макс. 1800 · 98,4 % плана» теряет смысл. */
   color: var(--muted);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .kpi.is-risk .kpi-value {
@@ -3479,4 +3480,62 @@ a:focus:not(:focus-visible),
 
 .gauge-benchmark-scale {
   color: var(--muted-2);
+}
+
+/* ── Заметка мастера с экрана остановки ──────────────────────────────────── */
+.note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.note-form .comment-field textarea {
+  min-height: 62px;
+}
+
+.note-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.note-empty p {
+  margin: 0;
+}
+
+.note-add {
+  margin-top: 6px;
+}
+
+.note-empty .note-add {
+  margin-top: 0;
+}
+
+.note-hint {
+  color: var(--muted-2);
+  font-size: 12px;
+}
+
+/* Имя мастера в карточке остановки: компактное поле рядом с решением. */
+.author-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.author-field .field-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+.author-field .import-input {
+  width: 150px;
+  height: 32px;
+  font-family: inherit;
+  font-size: 13px;
 }

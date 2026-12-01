@@ -16,6 +16,9 @@ import {
 
 export type FeedStatus = 'connecting' | 'live' | 'offline' | 'missing'
 
+/** Пока сокет не в строю, тянем данные по REST: экран не должен замирать на устаревших цифрах. */
+export const OFFLINE_POLL_MS = 5000
+
 type ShiftData = {
   summary: ShiftSummary
   timeline: Timeline
@@ -106,6 +109,7 @@ export function useShiftFeed(shiftId: string | null) {
     let stopped = false
     let socket: WebSocket | null = null
     let retryTimer: number | undefined
+    let pollTimer: number | undefined
     let refreshTimer: number | undefined
     let lateRefreshTimer: number | undefined
     let slowRefreshTimer: number | undefined
@@ -127,13 +131,29 @@ export function useShiftFeed(shiftId: string | null) {
       }, 12000)
     }
 
+    /** Опрос по REST вместо мёртвого сокета; идемпотентен, гасится при живом сокете. */
+    const startPolling = () => {
+      if (pollTimer !== undefined) return
+      pollTimer = window.setInterval(() => {
+        if (!stopped) refreshRef.current()
+      }, OFFLINE_POLL_MS)
+    }
+
+    const stopPolling = () => {
+      window.clearInterval(pollTimer)
+      pollTimer = undefined
+    }
+
     const connect = () => {
       if (stopped) return
       setFeedStatus('connecting')
+      // Первый коннект или переподключение — пока сокета нет, держим цифры свежими.
+      startPolling()
       try {
         socket = new WebSocket(socketUrl(shiftId))
       } catch {
         setFeedStatus('offline')
+        startPolling()
         retryTimer = window.setTimeout(connect, 2000)
         return
       }
@@ -141,6 +161,7 @@ export function useShiftFeed(shiftId: string | null) {
       socket.onopen = () => {
         if (stopped) return
         attempt = 0
+        stopPolling()
         setFeedStatus('live')
       }
 
@@ -169,10 +190,13 @@ export function useShiftFeed(shiftId: string | null) {
       socket.onclose = (event) => {
         if (stopped) return
         if (event.code === 4404) {
+          stopPolling()
           setFeedStatus('missing')
           return
         }
         setFeedStatus('offline')
+        // Переподключение может занять до 15 с — это время цифры обновляет опрос.
+        startPolling()
         attempt += 1
         retryTimer = window.setTimeout(connect, Math.min(1000 * 2 ** attempt, 15000))
       }
@@ -182,6 +206,7 @@ export function useShiftFeed(shiftId: string | null) {
     return () => {
       stopped = true
       window.clearTimeout(retryTimer)
+      window.clearInterval(pollTimer)
       window.clearTimeout(refreshTimer)
       window.clearTimeout(lateRefreshTimer)
       window.clearTimeout(slowRefreshTimer)

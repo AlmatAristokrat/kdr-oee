@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
+  AUTHOR_STORAGE_KEY,
   CATEGORIES,
   classifyStop,
+  DEFAULT_AUTHOR,
   fetchStopCard,
   saveDecision,
+  saveStopNote,
   type DecisionResponse,
   type StopCard,
   type StopCategory,
@@ -29,10 +32,20 @@ type Props = {
   onDecided: (response: DecisionResponse) => void
 }
 
-type Action = 'confirm' | 'correct' | 'classify' | null
+type Action = 'confirm' | 'correct' | 'classify' | 'note' | null
 
 const sourceLabel = (source: string): string =>
   source === 'llm' ? 'LLM' : source === 'embeddings' ? 'эмбеддинги' : 'правила'
+
+/** Имя мастера живёт между открытиями карточки: его пишут в localStorage при каждом вводе. */
+function readAuthor(): string {
+  try {
+    return window.localStorage.getItem(AUTHOR_STORAGE_KEY) ?? ''
+  } catch {
+    // Приватный режим браузера: поле работает, но имя не запомнится
+    return ''
+  }
+}
 
 export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -46,6 +59,20 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
   const [actionError, setActionError] = useState<string | null>(null)
   const [lastResult, setLastResult] = useState<DecisionResponse | null>(null)
   const [loadNonce, setLoadNonce] = useState(0)
+  // Заметка мастера: редактор свёрнут, пока мастер сам его не откроет
+  const [noteEditing, setNoteEditing] = useState(false)
+  const [noteText, setNoteText] = useState('')
+  const [noteError, setNoteError] = useState<string | null>(null)
+  // Автор решения и заметки: пустое поле — метка по умолчанию «мастер» (см. normalizeAuthor)
+  const [author, setAuthor] = useState<string>(readAuthor)
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AUTHOR_STORAGE_KEY, author)
+    } catch {
+      // Приватный режим браузера: имя просто не запомнится
+    }
+  }, [author])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -62,6 +89,9 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
     setLoading(true)
     setLoadError(null)
     setCard(null)
+    setNoteEditing(false)
+    setNoteText('')
+    setNoteError(null)
     fetchStopCard(recordId)
       .then((next) => {
         if (!cancelled) setCard(next)
@@ -119,7 +149,7 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
     setAction('confirm')
     setActionError(null)
     try {
-      const response = await saveDecision(recordId, chosen)
+      const response = await saveDecision(recordId, chosen, undefined, author)
       setCard(response.stop)
       setLastResult(response)
       onDecided(response)
@@ -135,7 +165,7 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
     setAction('correct')
     setActionError(null)
     try {
-      const response = await saveDecision(recordId, category, comment)
+      const response = await saveDecision(recordId, category, comment, author)
       setCard(response.stop)
       setLastResult(response)
       setEditing(false)
@@ -143,6 +173,25 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
       onDecided(response)
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Не удалось сохранить решение')
+    } finally {
+      setAction(null)
+    }
+  }
+
+  /** Заметка отправляется на сервер: он привязывает её к интервалу STOP и пересчитывает ИИ. */
+  const submitNote = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const text = noteText.trim()
+    if (!text) return
+    setAction('note')
+    setNoteError(null)
+    try {
+      const next = await saveStopNote(recordId, text, author)
+      setCard(next)
+      setNoteEditing(false)
+      setNoteText('')
+    } catch (error) {
+      setNoteError(error instanceof Error ? error.message : 'Не удалось сохранить заметку')
     } finally {
       setAction(null)
     }
@@ -301,16 +350,95 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                       </span>
                     )}
                   </div>
-                  {card.master_note ? (
+                  {card.master_note && !noteEditing ? (
                     <>
                       <p>«{card.master_note.text}»</p>
                       <span className="record-id">
                         {card.master_note.record_id} · {fmtTime(card.master_note.start)}–
                         {fmtTime(card.master_note.end)}
                       </span>
+                      {card.end && (
+                        <button
+                          type="button"
+                          className="ghost-button note-add"
+                          onClick={() => {
+                            setNoteText('')
+                            setNoteError(null)
+                            setNoteEditing(true)
+                          }}
+                          disabled={busy}
+                        >
+                          <IconPencil size={13} />
+                          Добавить заметку
+                        </button>
+                      )}
                     </>
+                  ) : noteEditing ? (
+                    <form className="note-form" onSubmit={submitNote}>
+                      <label className="comment-field">
+                        <span className="field-label">
+                          Что произошло на самом деле <small>до 2000 знаков</small>
+                        </span>
+                        <textarea
+                          value={noteText}
+                          onChange={(event) => setNoteText(event.target.value)}
+                          maxLength={2000}
+                          rows={3}
+                          autoFocus
+                          placeholder="Например: ждали гранулу, машина стояла без материала"
+                        />
+                      </label>
+                      <div className="correction-actions">
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => {
+                            setNoteEditing(false)
+                            setNoteText('')
+                            setNoteError(null)
+                          }}
+                          disabled={busy}
+                        >
+                          Отмена
+                        </button>
+                        <button
+                          type="submit"
+                          className="primary-button"
+                          disabled={busy || !noteText.trim()}
+                        >
+                          <IconCheck size={16} />
+                          {action === 'note' ? 'Сохраняем…' : 'Сохранить заметку'}
+                        </button>
+                      </div>
+                      {noteError && (
+                        <div className="action-error" role="alert">
+                          <IconAlert size={15} />
+                          {noteError}
+                        </div>
+                      )}
+                    </form>
                   ) : (
-                    <p className="evidence-empty">Заметки к этой остановке нет</p>
+                    <div className="note-empty">
+                      <p className="evidence-empty">Заметки к этой остановке нет</p>
+                      {card.end ? (
+                        <button
+                          type="button"
+                          className="secondary-button note-add"
+                          onClick={() => {
+                            setNoteText('')
+                            setNoteError(null)
+                            setNoteEditing(true)
+                          }}
+                          disabled={busy}
+                        >
+                          <IconPencil size={14} />
+                          Добавить заметку
+                        </button>
+                      ) : (
+                        // Открытый STOP заметку не примет: она объясняет завершённый интервал (409)
+                        <p className="note-hint">Заметку можно добавить после окончания остановки</p>
+                      )}
+                    </div>
                   )}
                 </article>
               </div>
@@ -433,6 +561,25 @@ export function StopDrawer({ recordId, asOf, onClose, onDecided }: Props) {
                     <span className="soft-badge is-master">принято</span>
                   )}
                 </div>
+
+                {/* Имя пишется в историю решений и заметок; при API_KEY на бэкенде сервер
+                    подставит своего автора (API_KEY_AUTHOR) и поле не учитывается */}
+                <label
+                  className="author-field"
+                  title={`Имя попадёт в историю решений и заметок. Пустое поле — «${DEFAULT_AUTHOR}». Если на бэкенде задан API_KEY, сервер подставит своего автора (API_KEY_AUTHOR) и это имя не учитывается.`}
+                >
+                  <span className="field-label">Мастер</span>
+                  <input
+                    className="import-input"
+                    type="text"
+                    value={author}
+                    onChange={(event) => setAuthor(event.target.value)}
+                    maxLength={60}
+                    placeholder={DEFAULT_AUTHOR}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
 
                 {card.master_decision && !editing && (
                   <div className="decision-current">

@@ -8,9 +8,11 @@ import {
   type ShiftSummary,
 } from '../api'
 import type { FeedStatus } from '../hooks/useShiftFeed'
+import { OFFLINE_POLL_MS } from '../hooks/useShiftFeed'
 import {
   fmtDate,
   fmtDuration,
+  fmtPct,
   fmtTime,
   fmtWeekday,
   stateLabel,
@@ -34,15 +36,30 @@ type Props = {
   refreshing: boolean
   onRefresh: () => void
   onImport: () => void
-  /** Есть ли уже решения мастера: прогон смены их очистит, поэтому спрашиваем подтверждение */
+  /** Есть ли уже решения мастера: прогон переигрывает факты, но решения сохраняются — предупреждаем об этом */
   hasDecisions?: boolean
 }
 
 const feedCopy: Record<FeedStatus, string> = {
   connecting: 'Подключение',
   live: 'Live',
-  offline: 'Офлайн',
+  offline: 'Нет связи · данные с задержкой',
   missing: 'Смена не найдена',
+}
+
+const feedTitle: Record<FeedStatus, string> = {
+  connecting: 'Подключаемся к WebSocket смены',
+  live: 'WebSocket подключён, события эмулятора приходят в реальном времени',
+  offline: `WebSocket недоступен — данные обновляются по опросу каждые ${OFFLINE_POLL_MS / 1000} с`,
+  missing: 'Живой режим недоступен — данные можно обновить вручную',
+}
+
+/** Метка смены в пикере: неполные данные видны сразу, а не только в цифрах смены. */
+const shiftOptionLabel = (shift: ShiftListItem): string => {
+  const base = `${shift.shift_id} · ${shift.machine_id} · ${shift.product}`
+  return shift.data_complete
+    ? base
+    : `${base} · неполные данные, покрытие ${fmtPct(shift.coverage_pct)}`
 }
 
 /** Скорость прогона эмулятора: 600× — смена (8 ч) проигрывается за ~48 с. */
@@ -75,6 +92,9 @@ export function TopBar({
       ? (new Date(live.as_of).getTime() - new Date(since).getTime()) / 60000
       : null
   const asOf = live?.as_of ?? summary?.end
+
+  // Класса .live-offline в стилях нет: офлайн показываем тем же красным акцентом, что и missing.
+  const pillTone = streamClosed || feedStatus === 'offline' ? 'missing' : feedStatus
 
   const [simRunning, setSimRunning] = useState(false)
   const [simStarting, setSimStarting] = useState(false)
@@ -119,7 +139,7 @@ export function TopBar({
     if (
       hasDecisions &&
       !window.confirm(
-        'Прогон переигрывает смену с нуля: факты и решения мастера по этой смене будут очищены. Продолжить?',
+        'Прогон переигрывает факты смены с нуля (состояния, циклы, сообщения, заметки). Решения мастера сохраняются и снова привязываются к тем же остановкам. Продолжить?',
       )
     )
       return
@@ -191,7 +211,7 @@ export function TopBar({
           >
             {shifts.map((shift) => (
               <option key={`${shift.machine_id}-${shift.shift_id}`} value={shift.shift_id}>
-                {shift.shift_id} · {shift.machine_id} · {shift.product}
+                {shiftOptionLabel(shift)}
               </option>
             ))}
           </select>
@@ -199,15 +219,11 @@ export function TopBar({
         </div>
 
         <div
-          className={`live-pill live-${streamClosed ? 'missing' : feedStatus}`}
+          className={`live-pill live-${pillTone}`}
           title={
             streamClosed
               ? 'Смена закрыта: поток событий закончился, экран показывает итог'
-              : feedStatus === 'live'
-                ? 'WebSocket подключён, события эмулятора приходят в реальном времени'
-                : feedStatus === 'connecting'
-                  ? 'Подключаемся к WebSocket смены'
-                  : 'Живой режим недоступен — данные можно обновить вручную'
+              : feedTitle[feedStatus]
           }
         >
           <span className="live-dot" />
